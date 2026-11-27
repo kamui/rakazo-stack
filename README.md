@@ -87,6 +87,7 @@ sh install.sh
 | `rakazo-stack update` | Updates the `rakazo-stack` program, then Rakazo, Lemonade, Hindsight and Tailscale, to their newest releases. It shows what will change and asks first, takes a Backup, and offers to roll back if the Update fails. `setup` and `backup` remind you, at most once a day, when there's something new. |
 | `rakazo-stack update --hold rakazo=v0.16.0` | Keeps a Component at a version you choose, for when a new release causes trouble. `--unhold rakazo` lets it update again. |
 | `rakazo-stack logs` | Writes one file, with your secrets and personal values replaced, to attach to a bug report: the latest run logs, the containers' last log lines, and the versions of everything. Read it before you post it. |
+| `rakazo-stack uninstall` | Removes the Instance, all its data and the program, once you type the Instance's name. It offers a Backup first, and your Backups stay. |
 
 [The guide](docs/guide.md) explains each command in full. Each command also has `--help`.
 
@@ -170,4 +171,4 @@ Only when something still needs setting up in Rakazo, such as your Owner account
 Not in v1. rakazo-stack starts a new Rakazo of its own.
 
 **How do I remove it?**
-There's no uninstall command. [The guide](docs/guide.md#removing-an-instance) lists the steps.
+Run `rakazo-stack uninstall`. [The guide](docs/guide.md#removing-an-instance) says what it removes, and lists the steps by hand for when the program is gone.
