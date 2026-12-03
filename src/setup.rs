@@ -446,7 +446,7 @@ impl Setup<'_> {
         if stack.hindsight.is_some() {
             checklist.add(memory::another_space_item());
         } else {
-            database_settings::still_connected(&rakazo, &mut checklist);
+            database_settings::still_connected(&rakazo, &stack.release.tag, &mut checklist);
         }
         if let Some(item) = zdr_item {
             checklist.add(item);

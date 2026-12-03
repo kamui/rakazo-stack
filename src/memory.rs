@@ -10,6 +10,7 @@ use crate::model_provider::{self, Provider};
 use crate::resolve::{HINDSIGHT_DB_TAG, HindsightRelease};
 use crate::runlog::Logged;
 use crate::secrets::{PastedKey, Secrets};
+use crate::version::Version;
 
 pub const MEMORY_VAR: &str = "RAKAZO_STACK_MEMORY";
 
@@ -184,7 +185,35 @@ pub fn not_removed_item(compose: &str) -> String {
     )
 }
 
-pub fn still_connected_item(connected: &ConnectedSpace) -> String {
+/// Rakazo v0.16.0's Settings → Memory edits the Space the app is showing. From v0.17.0 it
+/// edits only the account copy, and a Space's own connection is under the Space's settings.
+fn settings_memory_edits_the_space(rakazo_tag: &str) -> bool {
+    let space_settings = Version::parse("0.17.0").expect("valid version");
+    Version::parse(rakazo_tag).is_some_and(|version| version < space_settings)
+}
+
+/// Where a Space's owner finds the Space's own memory connection.
+fn space_memory_place(rakazo_tag: &str, space: &str) -> String {
+    if settings_memory_edits_the_space(rakazo_tag) {
+        "Settings → Memory".to_string()
+    } else {
+        format!("Settings → Spaces → {space} → Settings for this Space → Memory provider")
+    }
+}
+
+/// How the owner disconnects it there, and what the Space follows afterwards.
+fn space_disconnect(rakazo_tag: &str) -> (&'static str, &'static str) {
+    if settings_memory_edits_the_space(rakazo_tag) {
+        ("", "")
+    } else {
+        (
+            " with Use account settings, then Disconnect",
+            " The Space then follows its owner's account copy of the memory connection; if that is on Hindsight too, the owner disconnects it under Settings → Memory.",
+        )
+    }
+}
+
+pub fn still_connected_item(connected: &ConnectedSpace, rakazo_tag: &str) -> String {
     // Space names are typed by users; keep terminal control characters out of the output.
     let name: String = connected
         .space
@@ -196,8 +225,19 @@ pub fn still_connected_item(connected: &ConnectedSpace) -> String {
         .as_deref()
         .map(|email| format!(", connected by {email},"))
         .unwrap_or_default();
+    let place = space_memory_place(rakazo_tag, &format!("\"{name}\""));
+    let (how, after) = space_disconnect(rakazo_tag);
     format!(
-        "Memory is off, but the Space \"{name}\"{by} is still connected to Hindsight. Its owner disconnects it under Settings → Memory, because until then each reply first tries a recall that fails."
+        "Memory is off, but the Space \"{name}\"{by} is still connected to Hindsight. Its owner disconnects it under {place}{how}, because until then each reply first tries a recall that fails.{after}"
+    )
+}
+
+/// The item when setup couldn't read which Spaces are still connected.
+pub fn spaces_unchecked_item(err: &str, rakazo_tag: &str) -> String {
+    let place = space_memory_place(rakazo_tag, "the Space");
+    let (how, after) = space_disconnect(rakazo_tag);
+    format!(
+        "Setup couldn't check which Spaces are still connected to Hindsight: {err}. Each Space's owner checks {place} and, if it shows Hindsight, disconnects it there{how}.{after}"
     )
 }
 
@@ -316,18 +356,67 @@ mod tests {
 
     #[test]
     fn a_still_connected_space_is_named_without_control_characters() {
-        let item = still_connected_item(&ConnectedSpace {
-            space: "Team\u{1b}[31m red".into(),
-            by: Some("owner@example.com".into()),
-        });
+        let item = still_connected_item(
+            &ConnectedSpace {
+                space: "Team\u{1b}[31m red".into(),
+                by: Some("owner@example.com".into()),
+            },
+            "v0.18.0",
+        );
         assert!(
             item.starts_with("Memory is off, but the Space \"Team[31m red\", connected by owner@example.com, is still connected to Hindsight."),
             "{item}"
         );
-        let item = still_connected_item(&ConnectedSpace {
-            space: "Personal".into(),
-            by: None,
-        });
+        let item = still_connected_item(
+            &ConnectedSpace {
+                space: "Personal".into(),
+                by: None,
+            },
+            "v0.18.0",
+        );
         assert!(item.contains("the Space \"Personal\" is still"), "{item}");
+    }
+
+    fn team() -> ConnectedSpace {
+        ConnectedSpace {
+            space: "Team".into(),
+            by: Some("owner@example.com".into()),
+        }
+    }
+
+    #[test]
+    fn from_v0_17_0_a_space_is_disconnected_in_its_own_settings_then_its_account_copy() {
+        for tag in ["v0.17.0", "v0.18.0"] {
+            assert_eq!(
+                still_connected_item(&team(), tag),
+                "Memory is off, but the Space \"Team\", connected by owner@example.com, is still connected to Hindsight. \
+                 Its owner disconnects it under Settings → Spaces → \"Team\" → Settings for this Space → Memory provider \
+                 with Use account settings, then Disconnect, because until then each reply first tries a recall that fails. \
+                 The Space then follows its owner's account copy of the memory connection; \
+                 if that is on Hindsight too, the owner disconnects it under Settings → Memory."
+            );
+        }
+        assert_eq!(
+            spaces_unchecked_item("the database didn't answer", "v0.18.0"),
+            "Setup couldn't check which Spaces are still connected to Hindsight: the database didn't answer. \
+             Each Space's owner checks Settings → Spaces → the Space → Settings for this Space → Memory provider and, \
+             if it shows Hindsight, disconnects it there with Use account settings, then Disconnect. \
+             The Space then follows its owner's account copy of the memory connection; \
+             if that is on Hindsight too, the owner disconnects it under Settings → Memory."
+        );
+    }
+
+    #[test]
+    fn on_v0_16_0_a_space_is_disconnected_under_settings_memory() {
+        assert_eq!(
+            still_connected_item(&team(), "v0.16.0"),
+            "Memory is off, but the Space \"Team\", connected by owner@example.com, is still connected to Hindsight. \
+             Its owner disconnects it under Settings → Memory, because until then each reply first tries a recall that fails."
+        );
+        assert_eq!(
+            spaces_unchecked_item("the database didn't answer", "v0.16.0"),
+            "Setup couldn't check which Spaces are still connected to Hindsight: the database didn't answer. \
+             Each Space's owner checks Settings → Memory and, if it shows Hindsight, disconnects it there."
+        );
     }
 }

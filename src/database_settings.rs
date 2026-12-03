@@ -544,16 +544,16 @@ fn memory_to_fill(
 }
 
 /// With memory off, one item for each Space still connected to Hindsight (spec §7).
-pub fn still_connected(rakazo: &dyn Rakazo, checklist: &mut Checklist) {
+/// `rakazo_tag` is the Rakazo version the Instance runs, which decides where a Space's own
+/// connection is.
+pub fn still_connected(rakazo: &dyn Rakazo, rakazo_tag: &str, checklist: &mut Checklist) {
     match rakazo.spaces_on_hindsight() {
         Ok(spaces) => {
             for space in &spaces {
-                checklist.add(crate::memory::still_connected_item(space));
+                checklist.add(crate::memory::still_connected_item(space, rakazo_tag));
             }
         }
-        Err(err) => checklist.add(format!(
-            "Setup couldn't check which Spaces are still connected to Hindsight: {err}. Each Space's owner checks Settings → Memory and disconnects Hindsight there."
-        )),
+        Err(err) => checklist.add(crate::memory::spaces_unchecked_item(&err, rakazo_tag)),
     }
 }
 
@@ -1718,7 +1718,7 @@ mod tests {
             &mut checklist,
         );
         assert_eq!(*rakazo.calls.borrow(), ["detect"]);
-        still_connected(&rakazo, &mut checklist);
+        still_connected(&rakazo, "v0.18.0", &mut checklist);
         let items: Vec<_> = checklist.items().collect();
         assert_eq!(items.len(), 3);
         assert!(items[0].contains("\"Personal\", connected by owner@example.com,"));
