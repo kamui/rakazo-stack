@@ -24,21 +24,73 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - run: scripts/integration-shards.sh check
 
   # The ignored tests need Docker: they run `setup` against real Rakazo images and
-  # tear the test Instance down.
-  integration:
+  # tear the test Instance down. They take turns on one engine, so they're split across
+  # runners, each with an engine of its own. A pull request that changes only Markdown
+  # skips them.
+  integration-plan:
     runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - id: plan
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # A pull request checks out its merge commit, whose first parent is the base.
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            if [ -n "$changed" ] && ! grep -qvE '\.md$|^docs/' <<<"$changed"; then
+              run=false
+              echo "::notice::Only Markdown changed, so the integration tests are skipped."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(scripts/integration-shards.sh matrix)" >> "$GITHUB_OUTPUT"
+
+  integration-shard:
+    name: integration (${{ matrix.shard }})
+    needs: integration-plan
+    if: needs.integration-plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.integration-plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7.0.1
       - run: df -h /
-      - run: cargo test --locked -- --ignored
+      # TESTS is unquoted on purpose: one filter per test name.
+      - run: cargo test --locked -- --ignored --exact $TESTS
         env:
+          TESTS: ${{ matrix.tests }}
           # Lifts GitHub's anonymous API limit, which runners share.
           GITHUB_TOKEN: ${{ github.token }}
       # Pulled images outlive the test Instance; its volumes, voice models included, don't.
       - if: always()
         run: df -h / && docker system df
+
+  # One result for the shards, under the job's old name.
+  integration:
+    needs: [integration-plan, integration-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          PLAN: ${{ needs.integration-plan.result }}
+          RUN: ${{ needs.integration-plan.outputs.run }}
+          SHARDS: ${{ needs.integration-shard.result }}
+        run: |
+          case "$PLAN $RUN $SHARDS" in
+            "success true success" | "success false skipped") ;;
+            *) echo "::error::integration-plan $PLAN, shards $SHARDS"; exit 1 ;;
+          esac
 
   # Both executables with their gates, and an install.sh run against them.
   build:

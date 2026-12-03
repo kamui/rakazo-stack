@@ -1,0 +1,29 @@
+{
+  "shards": [
+    [
+      "update_moves_postgres_16_to_18_and_rolls_a_failed_update_back",
+      "memory_runs_hindsight_connects_the_default_space_and_turns_off_and_on",
+      "canary_update_starts_from_the_last_passing_versions",
+      "invalid_input_stops_before_anything_changes",
+      "alpine_is_refused"
+    ],
+    [
+      "uninstall_removes_the_instance_and_keeps_the_rules_another_one_needs",
+      "a_hindsight_update_keeps_memories_and_updates_pgvector",
+      "bot_computers_get_restricted_egress_and_fail_closed_without_the_sidecar",
+      "setup::tests::compose_accepts_the_tailscale_service"
+    ],
+    [
+      "restore_brings_the_instance_back_on_its_recorded_versions",
+      "backup_writes_one_checked_file_and_the_instance_comes_back"
+    ],
+    [
+      "update_moves_rakazo_across_releases_behind_a_backup_and_honours_holds",
+      "a_scripted_first_run_creates_the_owner_and_a_rerun_changes_nothing",
+      "openai_and_gemini_connect_the_owners_chat_through_models_connect"
+    ]
+  ],
+  "skipped": {
+    "canary_a_real_key_learns_and_recalls_through_rakazo": "Needs the weekly canary's OpenRouter key. Without it the test returns at once, so only canary.yml runs it."
+  }
+}

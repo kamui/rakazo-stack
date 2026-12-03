@@ -1040,6 +1040,13 @@ On a Mac the LaunchAgent's label follows `RAKAZO_STACK_TEST_PROJECT` ([§9](#mac
 
 `install.sh` has one such variable too: `RAKAZO_STACK_TEST_DOWNLOAD_BASE` replaces `https://github.com/kamui/rakazo-stack/releases/download` with a fake release, over `http` or `file`. The SHA-256 and build origin checks still apply ([#75](https://github.com/kamui/rakazo-stack/issues/75)). Its tests run with a temporary `$HOME` and never start the real program's `setup`. The program reads the same variable, over `http` only: `update`'s step 2 and the update nudge then read the list of releases from `<base>/releases.json`, in the shape of GitHub's reply, and `install.sh` from `<base>/<tag>/install.sh` ([#76](https://github.com/kamui/rakazo-stack/issues/76)).
 
+### Integration tests on pull requests
+
+CI's `integration` job runs every ignored test, the ones that need Docker, on every push to `main` and every pull request. They take turns on one engine, because each test Instance's sidecar sets the engine-wide rules ([§12](#the-computer-egress-sidecar)), so the job splits them into four shards, each on a runner with an engine of its own, and each stopped after 30 minutes. [`.github/integration-shards.json`](../.github/integration-shards.json) lists each shard's tests, balanced by their run times. The `check` job fails when an ignored test is in no shard or in two, or the file names a test that doesn't exist, because a filter that matches no test passes. A last job reports the shards as one `integration` result.
+
+- **Markdown only.** A pull request whose files, against its base, are all `*.md` or under `docs/` skips the shards, and `integration` passes.
+- **Skipped on pull requests:** only `canary_a_real_key_learns_and_recalls_through_rakazo`, which needs the canary's key and returns at once without it ([Weekly canary](#weekly-canary)). `canary_update_starts_from_the_last_passing_versions` still runs, from the floors: no other test updates Rakazo and Hindsight together with memory on and then checks voice.
+
 ### Release gate
 
 The `macos-latest` smoke test and the `install.sh` runs in [§18](#releases) ([#22](https://github.com/kamui/rakazo-stack/issues/22), [#75](https://github.com/kamui/rakazo-stack/issues/75)). CI runs the same builds and checks on every pull request, and `shellcheck` on the shell scripts.
