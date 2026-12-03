@@ -322,7 +322,7 @@ rakazo-stack uninstall
 `uninstall` removes the Instance and all its data, and nothing that isn't the Instance's:
 
 1. It offers to take a Backup first, asks whether to delete the images the Instance downloaded that no other container uses, with their total size (Enter keeps them), and asks you to type the Instance's name, `rakazo-stack`. Only then does it take the Backup, so a wrong name changes nothing.
-2. It removes the bot-computer firewall's rules, unless another Instance, or a Rakazo you set up yourself with restricted computer egress, is on the same Docker engine, running or stopped: then the rules stay, because its bot computers rely on them, and `uninstall` says so.
+2. It removes the bot-computer firewall's rules, unless another Instance, or a Rakazo you set up yourself with restricted computer egress, still has containers on the same Docker engine, running or stopped: then the rules stay, because its bot computers rely on them, and `uninstall` says so.
 3. It removes the bot computers, the containers, the data, the images setup built, and the bot computers' networks.
 4. On a Mac, it removes voice's background item.
 5. It deletes `~/rakazo-stack` and the program.
