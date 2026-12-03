@@ -180,7 +180,7 @@ impl Rakazo for LocalRakazo<'_> {
     }
 
     fn spaces_on_hindsight(&self) -> Result<Vec<ConnectedSpace>, String> {
-        let reply = self.query(SPACES_ON_HINDSIGHT)?;
+        let reply = self.query(&spaces_on_hindsight_query())?;
         serde_json::from_str(&reply).map_err(|err| format!("unexpected reply from Postgres: {err}"))
     }
 
@@ -412,10 +412,15 @@ fn default_space_query(email: &str) -> String {
     )
 }
 
-const SPACES_ON_HINDSIGHT: &str = "SET default_transaction_read_only = on;\n\
-     SELECT coalesce(json_agg(json_build_object('space', s.name, 'by', u.email) \
-     ORDER BY s.name), '[]') FROM space_memory_configs c JOIN spaces s ON s.id = c.\"spaceId\" \
-     LEFT JOIN \"user\" u ON u.id = c.\"userId\" WHERE c.provider = 'hindsight';\n";
+fn spaces_on_hindsight_query() -> String {
+    format!(
+        "SET default_transaction_read_only = on;\n\
+         SELECT coalesce(json_agg(json_build_object('space', s.name, 'by', u.email) \
+         ORDER BY s.name), '[]') FROM space_memory_configs c JOIN spaces s ON s.id = c.\"spaceId\" \
+         LEFT JOIN \"user\" u ON u.id = c.\"userId\" WHERE c.provider = 'hindsight' \
+         AND rtrim(c.settings->>'baseUrl', '/') = '{HINDSIGHT_URL}';\n"
+    )
+}
 
 fn account_memory_query(email: &str) -> String {
     let literal = email.replace('\'', "''");
@@ -580,7 +585,19 @@ mod tests {
         let query = default_space_query("o'wner@example.com");
         assert!(query.starts_with("SET default_transaction_read_only = on;"));
         assert!(query.contains("u.email = 'o''wner@example.com'"));
-        assert!(SPACES_ON_HINDSIGHT.starts_with("SET default_transaction_read_only = on;"));
+        assert!(spaces_on_hindsight_query().starts_with("SET default_transaction_read_only = on;"));
+    }
+
+    #[test]
+    fn lists_only_spaces_on_the_instances_own_hindsight() {
+        let query = spaces_on_hindsight_query();
+        assert!(
+            query.contains(
+                "WHERE c.provider = 'hindsight' \
+                 AND rtrim(c.settings->>'baseUrl', '/') = 'http://hindsight:8888';"
+            ),
+            "{query}"
+        );
     }
 
     #[test]
