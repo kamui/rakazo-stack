@@ -846,7 +846,7 @@ fn provisional_env(
     env
 }
 
-/// Anything in the Instance folder but the lock, which every command creates.
+/// Anything in the Instance folder but the lock, which every command but `logs` and `uninstall` creates.
 pub fn folder_holds_an_instance(folder: &Path) -> io::Result<bool> {
     match fs::read_dir(folder) {
         Ok(entries) => {
