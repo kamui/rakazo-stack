@@ -1,5 +1,5 @@
 //! Run logs (spec §6): one file in the Instance folder's `logs/` per run of `setup`,
-//! `update`, `backup` and `restore`. It starts with a header, every line has a UTC time,
+//! `update`, `backup`, `restore` and `uninstall`. It starts with a header, every line has a UTC time,
 //! each command the program runs is logged with its exit code and output, and every line
 //! goes through [`Redactions`] on its way to the file.
 //!

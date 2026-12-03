@@ -34,7 +34,7 @@ Docker keeps the data in volumes named `rakazo-stack_<name>`: Rakazo's `pgdata`,
 
 ## Logs
 
-Each run of `setup`, `update`, `backup` and `restore` writes a run log in `~/rakazo-stack/logs/`, named for the command and the time it started in UTC, such as `setup-20261127T120101Z.log`. It starts with the command, the program's version, your system's version, Docker's version and the start time. Each line has its UTC time, and each command the program ran is there with its exit status and what it printed. The newest 20 of each command are kept.
+Each run of `setup`, `update`, `backup`, `restore` and `uninstall` writes a run log in `~/rakazo-stack/logs/`, named for the command and the time it started in UTC, such as `setup-20261127T120101Z.log`. It starts with the command, the program's version, your system's version, Docker's version and the start time. Each line has its UTC time, and each command the program ran is there with its exit status and what it printed. The newest 20 of each command are kept.
 
 Secrets and personal values are replaced in every log: each value in `secrets.env` by its name, such as `<OPENROUTER_API_KEY>`, and a key you paste, the Owner password and the Backup passphrase as soon as the program has them; your Owner email by `<Owner email>`, the Instance URL by `<Instance URL>`, Tailscale names by `<ts.net name>` and `<Tailscale device name>`, Tailscale addresses by `<Tailscale IP>`, and your home folder by `~`. A Tailscale device name of `rakazo`, the default, stays.
 
