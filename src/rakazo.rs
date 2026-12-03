@@ -412,8 +412,6 @@ fn default_space_query(email: &str) -> String {
     )
 }
 
-/// Only Spaces on the Instance's own Hindsight: like [`on_hindsight`], one on Hindsight Cloud or
-/// another Hindsight keeps working while this Instance's is off.
 fn spaces_on_hindsight_query() -> String {
     format!(
         "SET default_transaction_read_only = on;\n\

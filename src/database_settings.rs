@@ -162,7 +162,8 @@ pub trait Rakazo {
     fn model_connection(&self, email: &str, provider: Provider) -> Result<Option<String>, String>;
     /// Read-only. `None` when the user has no default Space.
     fn default_space(&self, email: &str) -> Result<Option<DefaultSpace>, String>;
-    /// Read-only: every Space connected to Hindsight, whoever connected it.
+    /// Read-only: every Space connected to the Instance's own Hindsight, whoever connected
+    /// it. One on Hindsight Cloud or another Hindsight keeps working while this one is off.
     fn spaces_on_hindsight(&self) -> Result<Vec<ConnectedSpace>, String>;
     /// Read-only: whether the user has an account copy of the memory connection, to any
     /// provider. Rakazo seals which one.
