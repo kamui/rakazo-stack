@@ -29,7 +29,7 @@ One of the upstream projects an Instance runs, such as Rakazo, Lemonade, Hindsig
 _Avoid_: Service, dependency, package
 
 **Run log**:
-The file one run of setup, update, backup or restore writes in the Instance folder's `logs/`: what it printed and each command it ran, every line timed, with secrets and personal values replaced.
+The file one run of setup, update, backup, restore or uninstall writes in the Instance folder's `logs/`: what it printed and each command it ran, every line timed, with secrets and personal values replaced.
 _Avoid_: Setup log, debug log, trace
 
 **Checklist**:

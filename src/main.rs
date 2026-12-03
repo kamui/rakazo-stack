@@ -188,10 +188,10 @@ fn main() -> ExitCode {
     }
 
     // After update's step 2, which stops with the Instance as it was. Setup's log starts
-    // after its key checks (spec §7), and a new Instance's restore's once it has written
-    // the Instance (spec §16).
+    // after its key checks (spec §7), a new Instance's restore's once it has written the
+    // Instance (spec §16), and uninstall's once the name matches (spec §22).
     if !first_setup
-        && !matches!(command, Command::Setup { .. })
+        && !matches!(command, Command::Setup { .. } | Command::Uninstall { .. })
         && let Err(err) = runlog::keep(folder.path())
     {
         runlog::warn(&format!("Stop: can't write the run log: {err}"));
@@ -373,7 +373,7 @@ fn run_uninstall(
     options: &uninstall::Options,
 ) -> ExitCode {
     let Some(docker) = docker::Docker::find(platform) else {
-        eprintln!("Stop: no Docker CLI was found, so nothing was removed.");
+        runlog::warn("Stop: no Docker CLI was found, so nothing was removed.");
         return ExitCode::FAILURE;
     };
     let mut terminal = answers::Terminal::attached().ok();
@@ -391,14 +391,14 @@ fn run_uninstall(
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) if err.removing && folder.path().exists() => {
-            eprintln!(
+            runlog::warn(&format!(
                 "Stop: {}\nRun `rakazo-stack uninstall` again to finish; it skips what is already gone.",
                 err.message
-            );
+            ));
             ExitCode::FAILURE
         }
         Err(err) => {
-            eprintln!("Stop: {}", err.message);
+            runlog::warn(&format!("Stop: {}", err.message));
             ExitCode::FAILURE
         }
     }

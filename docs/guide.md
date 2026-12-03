@@ -173,7 +173,7 @@ These work because setup writes the Compose settings to `~/rakazo-stack/.env`. C
 
 ### Logs for a bug report
 
-Each run of `setup`, `update`, `backup` and `restore` keeps a run log in `~/rakazo-stack/logs/`: what it printed, and each command it ran with its result, every line with its time in UTC. When something goes wrong, run:
+Each run of `setup`, `update`, `backup`, `restore` and `uninstall` keeps a run log in `~/rakazo-stack/logs/`: what it printed, and each command it ran with its result, every line with its time in UTC. When something goes wrong, run:
 
 ```sh
 rakazo-stack logs

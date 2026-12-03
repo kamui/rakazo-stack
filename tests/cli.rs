@@ -327,6 +327,7 @@ fn uninstall_stops_before_anything_changes_without_an_instance_or_its_name() {
         stderr(&out)
     );
     assert_eq!(fs::read_to_string(&inside).unwrap(), "backup");
+    assert!(!folder.join("logs").exists());
 
     let lock = File::create(folder.join(".lock")).unwrap();
     lock.try_lock().unwrap();

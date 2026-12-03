@@ -18,7 +18,7 @@ use crate::runlog::{self, KEPT_PER_COMMAND, now, utc_stamp, utc_time};
 
 pub const FILE_PREFIX: &str = "rakazo-stack-logs-";
 const FILE_SUFFIX: &str = ".txt";
-const RUN_LOG_COMMANDS: [&str; 4] = ["setup", "update", "backup", "restore"];
+const RUN_LOG_COMMANDS: [&str; 5] = ["setup", "update", "backup", "restore", "uninstall"];
 const SERVICE_LINES: &str = "200";
 const LEMOND_LINES: usize = 500;
 

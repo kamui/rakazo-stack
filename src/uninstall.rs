@@ -20,6 +20,8 @@ use crate::overrides;
 use crate::platform::Platform;
 use crate::resolve::COMPUTER_IMAGE;
 use crate::restore;
+use crate::runlog::{self, Logged};
+use crate::say;
 use crate::settings::Settings;
 use crate::tailscale;
 use crate::update;
@@ -133,9 +135,9 @@ impl Uninstall<'_> {
             .map_err(UninstallError::before)?;
 
         let mut delete_images = options.delete_images;
-        let mut taken = None;
+        let mut backup_with = None;
         if let (None, Some(prompt)) = (&options.confirm, terminal) {
-            println!(
+            say!(
                 "uninstall removes the Instance and all its data: its containers, bot computers, volumes and built images, ~/rakazo-stack and ~/{PROGRAM}. Backups stay."
             );
             let backup_first = yes(prompt, "Take a Backup first?", true);
@@ -146,25 +148,30 @@ impl Uninstall<'_> {
                 "Type the Instance's name, {project}, to remove it: "
             ));
             confirm(typed.as_deref(), &project).map_err(UninstallError::before)?;
-            if backup_first {
-                taken = Some(self.backup(env, prompt).map_err(UninstallError::before)?);
-            }
+            backup_with = backup_first.then_some(prompt);
         }
+        // Not before the name matches: a wrong one changes nothing (spec §22).
+        runlog::keep(self.folder.path())
+            .map_err(|err| UninstallError::before(format!("can't write the run log: {err}")))?;
+        let taken = backup_with
+            .map(|prompt| self.backup(env, prompt))
+            .transpose()
+            .map_err(UninstallError::before)?;
 
         self.remove(&project, &survey, delete_images, stack)
             .map_err(|message| UninstallError {
                 message,
                 removing: true,
             })?;
-        println!("The Instance is removed.");
+        say!("The Instance is removed.");
         match taken {
-            Some(path) => println!("Its Backup is {}.", path.display()),
-            None => println!(
+            Some(path) => say!("Its Backup is {}.", path.display()),
+            None => say!(
                 "Backups stay where they were written: ~/{BACKUPS_FOLDER}, or the folder you gave `--output`."
             ),
         }
         if let Some((name, ipv4)) = &survey.device {
-            println!("{}", tailscale::remove_device_step(name, *ipv4));
+            say!("{}", tailscale::remove_device_step(name, *ipv4));
         }
         Ok(())
     }
@@ -278,7 +285,7 @@ impl Uninstall<'_> {
         let needed_elsewhere = needed_elsewhere(&owner, &supervisors, &self.networks()?);
 
         match (&needed_elsewhere, stack) {
-            (Some(reason), _) => println!(
+            (Some(reason), _) => say!(
                 "The bot-computer firewall's rules stay, because {reason}: its bot computers rely on the same rules."
             ),
             (None, true) => {
@@ -287,22 +294,22 @@ impl Uninstall<'_> {
                         self.compose(&["run", "--rm", "-T", computer_egress::SERVICE, "--remove"])
                     })
                     .map_err(|err| format!("removing the bot-computer firewall's rules: {err}"))?;
-                println!("Removed the bot-computer firewall's rules.");
+                say!("Removed the bot-computer firewall's rules.");
             }
-            (None, false) => println!(
+            (None, false) => say!(
                 "The computer-egress sidecar is already gone with the Compose project, so the firewall's rules are as an earlier run left them."
             ),
         }
 
         let computers = self.bot_computers(project)?;
         if computers.is_empty() {
-            println!("No bot computers left.");
+            say!("No bot computers left.");
         } else {
             let mut args = vec!["rm", "--force", "--volumes"];
             args.extend(computers.iter().map(String::as_str));
             self.docker(&args)
                 .map_err(|err| format!("removing the bot computers: {err}"))?;
-            println!("Removed {}.", count(computers.len(), "bot computer"));
+            say!("Removed {}.", count(computers.len(), "bot computer"));
         }
 
         let present = self.project_present(project)?;
@@ -311,11 +318,11 @@ impl Uninstall<'_> {
                 .map_err(|err| format!("removing the Compose project: {err}"))?;
         }
         if present {
-            println!(
+            say!(
                 "Removed the Compose project {project}: its containers, volumes, networks and built images."
             );
         } else {
-            println!("The Compose project {project} is already gone.");
+            say!("The Compose project {project} is already gone.");
         }
 
         let networks = self.networks()?;
@@ -333,13 +340,13 @@ impl Uninstall<'_> {
             );
         }
         if gone.is_empty() {
-            println!("No bot-computer networks left.");
+            say!("No bot-computer networks left.");
         } else {
             let mut args = vec!["network", "rm"];
             args.extend(gone.iter().copied());
             self.docker(&args)
                 .map_err(|err| format!("removing the bot-computer networks: {err}"))?;
-            println!("Removed {}.", count(gone.len(), "bot-computer network"));
+            say!("Removed {}.", count(gone.len(), "bot-computer network"));
         }
 
         if self.platform == Platform::MacOs {
@@ -356,16 +363,16 @@ impl Uninstall<'_> {
             Err(err) => return Err(format!("removing ~/rakazo-stack/.env: {err}")),
         }
         match fs::remove_dir_all(self.folder.path()) {
-            Ok(()) => println!("Removed ~/rakazo-stack."),
+            Ok(()) => say!("Removed ~/rakazo-stack."),
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                println!("~/rakazo-stack is already gone.");
+                say!("~/rakazo-stack is already gone.");
             }
             Err(err) => return Err(format!("removing ~/rakazo-stack: {err}")),
         }
         match fs::remove_file(self.home.join(PROGRAM)) {
-            Ok(()) => println!("Removed ~/{PROGRAM}."),
+            Ok(()) => say!("Removed ~/{PROGRAM}."),
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                println!("~/{PROGRAM} is already gone.");
+                say!("~/{PROGRAM} is already gone.");
             }
             Err(err) => {
                 return Err(format!(
@@ -384,7 +391,7 @@ impl Uninstall<'_> {
         if loaded {
             let out = Command::new("launchctl")
                 .args(["bootout", &lemond::service(uid, &layout.label)])
-                .output()
+                .logged_output()
                 .map_err(|err| format!("unloading the lemond LaunchAgent: {err}"))?;
             backup::checked("launchctl", &["bootout"], out)
                 .map_err(|err| format!("unloading the lemond LaunchAgent: {}", err.0))?;
@@ -396,9 +403,9 @@ impl Uninstall<'_> {
             Err(err) => return Err(format!("removing {}: {err}", plist.display())),
         };
         if loaded || removed {
-            println!("Unloaded voice's LaunchAgent and removed its plist.");
+            say!("Unloaded voice's LaunchAgent and removed its plist.");
         } else {
-            println!("Voice's LaunchAgent is already gone.");
+            say!("Voice's LaunchAgent is already gone.");
         }
         Ok(())
     }
@@ -410,7 +417,7 @@ impl Uninstall<'_> {
             return Ok(());
         }
         if !delete {
-            println!(
+            say!(
                 "Kept {} ({}) the Instance downloaded; `docker image ls` lists them.",
                 count(offered.len(), "image"),
                 gigabytes(offered.iter().map(|image| image.size).sum())
@@ -428,13 +435,13 @@ impl Uninstall<'_> {
                 freed += image.size;
             }
         }
-        println!(
+        say!(
             "Deleted {} ({}).",
             count(deleted, "image"),
             gigabytes(freed)
         );
         if deleted < offered.len() {
-            println!(
+            say!(
                 "Kept {}: another container uses it now, or it's gone already.",
                 count(offered.len() - deleted, "image")
             );
@@ -535,7 +542,7 @@ impl Uninstall<'_> {
         let out = self
             .docker
             .compose(self.folder.path(), args)
-            .output()
+            .logged_output()
             .map_err(|err| err.to_string())?;
         backup::checked("docker compose", args, out).map_err(|err| err.0)
     }
