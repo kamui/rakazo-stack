@@ -44,7 +44,7 @@ jobs:
           run=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             # A pull request checks out its merge commit, whose first parent is the base.
-            changed=$(git diff --name-only HEAD^1 HEAD)
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
             if [ -n "$changed" ] && ! grep -qvE '\.md$|^docs/' <<<"$changed"; then
               run=false
               echo "::notice::Only Markdown changed, so the integration tests are skipped."

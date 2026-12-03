@@ -1044,7 +1044,7 @@ On a Mac the LaunchAgent's label follows `RAKAZO_STACK_TEST_PROJECT` ([§9](#mac
 
 CI's `integration` job runs every ignored test, the ones that need Docker, on every push to `main` and every pull request. They take turns on one engine, because each test Instance's sidecar sets the engine-wide rules ([§12](#the-computer-egress-sidecar)), so the job splits them into four shards, each on a runner with an engine of its own, and each stopped after 30 minutes. [`.github/integration-shards.json`](../.github/integration-shards.json) lists each shard's tests, balanced by their run times. The `check` job fails when an ignored test is in no shard or in two, or the file names a test that doesn't exist, because a filter that matches no test passes. A last job reports the shards as one `integration` result.
 
-- **Markdown only.** A pull request whose files, against its base, are all `*.md` or under `docs/` skips the shards, and `integration` passes.
+- **Markdown only.** A pull request whose files, against its base, are all `*.md` or under `docs/` skips the shards, and `integration` passes. A renamed file counts at both its old and its new path.
 - **Skipped on pull requests:** only `canary_a_real_key_learns_and_recalls_through_rakazo`, which needs the canary's key and returns at once without it ([Weekly canary](#weekly-canary)). `canary_update_starts_from_the_last_passing_versions` still runs, from the floors: no other test updates Rakazo and Hindsight together with memory on and then checks voice.
 
 ### Release gate
