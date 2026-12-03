@@ -426,11 +426,21 @@ fn account_memory_query(email: &str) -> String {
     )
 }
 
-/// `memory.providerConfig`'s reply: `null` without a connection.
+/// Where Rakazo reaches the Instance's Hindsight on the Compose network.
+const HINDSIGHT_URL: &str = "http://hindsight:8888";
+
+/// `memory.providerConfig`'s reply: `null` without a connection. A connection to Hindsight
+/// Cloud, or to another Hindsight, keeps working while this Instance's is off.
 fn on_hindsight(reply: &str) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(rename = "baseUrl")]
+        base_url: Option<String>,
+    }
     #[derive(serde::Deserialize)]
     struct Connection {
         provider: String,
+        settings: Settings,
     }
     #[derive(serde::Deserialize)]
     struct Reply {
@@ -438,9 +448,13 @@ fn on_hindsight(reply: &str) -> Result<bool, String> {
     }
     let reply: Reply = serde_json::from_str(reply)
         .map_err(|err| format!("unexpected reply from Rakazo's memory.providerConfig: {err}"))?;
-    Ok(reply
-        .json
-        .is_some_and(|connection| connection.provider == "hindsight"))
+    Ok(reply.json.is_some_and(|connection| {
+        connection.provider == "hindsight"
+            && connection
+                .settings
+                .base_url
+                .is_some_and(|url| url.trim_end_matches('/') == HINDSIGHT_URL)
+    }))
 }
 
 /// Spec §7 step 9: nothing for `retainConversations` or the other toggles, so Rakazo's
@@ -451,7 +465,7 @@ fn connect_memory_body(tenant_key: &str) -> String {
         "json": {
             "scope": "space",
             "provider": "hindsight",
-            "settings": { "mode": "local", "baseUrl": "http://hindsight:8888" },
+            "settings": { "mode": "local", "baseUrl": HINDSIGHT_URL },
             "credentials": { "apiKey": tenant_key },
         }
     })
@@ -599,6 +613,13 @@ mod tests {
         let other =
             ACCOUNT_ON_HINDSIGHT.replace(r#""provider":"hindsight""#, r#""provider":"mem0""#);
         assert_eq!(on_hindsight(&other), Ok(false));
+        let slash = ACCOUNT_ON_HINDSIGHT.replace("hindsight:8888", "hindsight:8888/");
+        assert_eq!(on_hindsight(&slash), Ok(true));
+        let cloud = r#"{"json":{"provider":"hindsight","settings":{"mode":"cloud"},"defaultMemoryScope":"isolated","updatedAt":"2026-01-01T00:00:00.000Z"},"meta":[]}"#;
+        assert_eq!(on_hindsight(cloud), Ok(false));
+        let elsewhere =
+            ACCOUNT_ON_HINDSIGHT.replace("hindsight:8888", "hindsight.example.com:8888");
+        assert_eq!(on_hindsight(&elsewhere), Ok(false));
         assert_eq!(on_hindsight(r#"{"json":null,"meta":[]}"#), Ok(false));
         assert!(on_hindsight("<html>").is_err());
     }

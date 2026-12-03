@@ -190,7 +190,8 @@ pub trait Rakazo {
         space_id: &str,
         tenant_key: &str,
     ) -> Result<(), String>;
-    /// `POST /rpc/memory/providerConfig` for the account copy: whether it is on Hindsight.
+    /// `POST /rpc/memory/providerConfig` for the account copy: whether it is on this
+    /// Instance's Hindsight.
     fn account_memory_on_hindsight(&self, session: &Session) -> Result<bool, String>;
     fn sign_out(&self, session: Session) -> Result<(), String>;
 }
