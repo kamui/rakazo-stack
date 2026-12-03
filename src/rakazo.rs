@@ -396,10 +396,12 @@ const SPACES_ON_HINDSIGHT: &str = "SET default_transaction_read_only = on;\n\
      LEFT JOIN \"user\" u ON u.id = c.\"userId\" WHERE c.provider = 'hindsight';\n";
 
 /// Spec §7 step 9: nothing for `retainConversations` or the other toggles, so Rakazo's
-/// defaults stay.
+/// defaults stay. Without `scope`, Rakazo v0.18.0 saves the connection to the account
+/// instead of the Space; v0.16.0 drops the key it doesn't know.
 fn connect_memory_body(tenant_key: &str) -> String {
     serde_json::json!({
         "json": {
+            "scope": "space",
             "provider": "hindsight",
             "settings": { "mode": "local", "baseUrl": "http://hindsight:8888" },
             "credentials": { "apiKey": tenant_key },
@@ -525,7 +527,7 @@ mod tests {
             serde_json::from_str(&connect_memory_body("placeholder-tenant-key")).unwrap();
         assert_eq!(
             body,
-            serde_json::json!({"json":{"provider":"hindsight","settings":{"mode":"local","baseUrl":"http://hindsight:8888"},"credentials":{"apiKey":"placeholder-tenant-key"}}})
+            serde_json::json!({"json":{"scope":"space","provider":"hindsight","settings":{"mode":"local","baseUrl":"http://hindsight:8888"},"credentials":{"apiKey":"placeholder-tenant-key"}}})
         );
     }
 
