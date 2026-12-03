@@ -17,8 +17,13 @@ pub const MEMORY_VAR: &str = "RAKAZO_STACK_MEMORY";
 pub const PROFILE: &str = "hindsight";
 pub const SERVICES: [&str; 2] = ["hindsight", "hindsight-db"];
 
-/// How the Owner of any Space connects it by hand (spec §7, "The checklist").
-pub const CONNECT_STEPS: &str = "Settings → Memory → Connect memory provider → Hindsight → Advanced → Self-hosted, with http://hindsight:8888 and the key from the HINDSIGHT_API_TENANT_API_KEY line in ~/rakazo-stack/secrets.env";
+/// How a Space's owner connects that one Space by hand on Rakazo v0.17.0 and later (spec §7,
+/// "The checklist").
+pub const CONNECT_STEPS: &str = "Settings → Spaces → the Space → Settings for this Space → Memory provider → Customize, then Provider: Hindsight → Advanced → Connection: Self-hosted, with Base URL http://hindsight:8888 and the API key from the HINDSIGHT_API_TENANT_API_KEY line in ~/rakazo-stack/secrets.env, and Connect";
+
+/// Rakazo hides "Settings for this Space" while the user has only one Space, and v0.16.0 has
+/// no such row: there Settings → Memory edits the Space that's open.
+pub const OTHER_CONNECT_ROUTES: &str = "With only one Space, Rakazo hides Settings for this Space: Settings → Memory → Connect, with the same steps, connects the owner's account instead, and every Space of theirs without its own connection follows it. On Rakazo v0.16.0, Settings → Memory → Connect memory provider connects the Space that's open.";
 
 /// The answer to the Memory question. It is recorded even when the key is blank, as the
 /// Model provider is, so adding a key later brings back the Self-hoster's choice.
@@ -174,7 +179,9 @@ pub struct ConnectedSpace {
 }
 
 pub fn another_space_item() -> String {
-    format!("To turn memory on in another Space, its owner opens {CONNECT_STEPS}.")
+    format!(
+        "To turn memory on in another Space, its owner opens {CONNECT_STEPS}. {OTHER_CONNECT_ROUTES}"
+    )
 }
 
 pub fn not_removed_item(compose: &str) -> String {
@@ -312,6 +319,16 @@ mod tests {
         assert_eq!(Memory::parse("yes"), None);
         assert_eq!(Memory::default(), Memory::On);
         assert_eq!(serde_json::to_string(&Memory::Off).unwrap(), "\"off\"");
+    }
+
+    #[test]
+    fn the_another_space_item_connects_one_space_with_rakazos_labels() {
+        assert_eq!(
+            another_space_item(),
+            "To turn memory on in another Space, its owner opens Settings → Spaces → the Space → Settings for this Space → Memory provider → Customize, then Provider: Hindsight → Advanced → Connection: Self-hosted, with Base URL http://hindsight:8888 and the API key from the HINDSIGHT_API_TENANT_API_KEY line in ~/rakazo-stack/secrets.env, and Connect. \
+             With only one Space, Rakazo hides Settings for this Space: Settings → Memory → Connect, with the same steps, connects the owner's account instead, and every Space of theirs without its own connection follows it. \
+             On Rakazo v0.16.0, Settings → Memory → Connect memory provider connects the Space that's open."
+        );
     }
 
     #[test]

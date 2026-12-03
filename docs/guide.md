@@ -102,7 +102,7 @@ OpenRouter's default, `~z-ai/glm-flash-latest`, is an alias that OpenRouter move
 
 ### Memory in other Spaces
 
-Setup connects memory only in your first Space. To connect another Space, its owner opens **Settings → Memory → Connect memory provider → Hindsight → Advanced → Self-hosted** in that Space, enters `http://hindsight:8888`, and pastes the key from the `HINDSIGHT_API_TENANT_API_KEY` line in `~/rakazo-stack/secrets.env`.
+Setup connects memory only in your first Space. To connect another Space, its owner opens **Settings → Spaces → _the Space_ → Settings for this Space → Memory provider → Customize**, picks **Provider: Hindsight → Advanced → Connection: Self-hosted**, enters `http://hindsight:8888` as the **Base URL**, pastes the key from the `HINDSIGHT_API_TENANT_API_KEY` line in `~/rakazo-stack/secrets.env` as the **API key**, and presses **Connect**. Someone with only one Space doesn't see **Settings for this Space**: they use **Settings → Memory → Connect** with the same steps, which connects their account and every Space of theirs that has no connection of its own. On Rakazo v0.16.0, it's **Settings → Memory → Connect memory provider** in the Space that's open.
 
 If you turn memory off, setup stops Hindsight and keeps its data. It doesn't disconnect memory in Rakazo: its Checklist names each Space still connected, because until its owner disconnects it under **Settings → Memory**, each reply first tries a recall that fails.
 

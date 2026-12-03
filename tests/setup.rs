@@ -1657,7 +1657,9 @@ const UNREACHABLE: [(&str, &str); 3] = [
     ),
 ];
 
-const ANOTHER_SPACE_ITEM: &str = "To turn memory on in another Space, its owner opens Settings → Memory → Connect memory provider → Hindsight → Advanced → Self-hosted, with http://hindsight:8888 and the key from the HINDSIGHT_API_TENANT_API_KEY line in ~/rakazo-stack/secrets.env.";
+const ANOTHER_SPACE_ITEM: &str = "To turn memory on in another Space, its owner opens Settings → Spaces → the Space → Settings for this Space → Memory provider → Customize, then Provider: Hindsight → Advanced → Connection: Self-hosted, with Base URL http://hindsight:8888 and the API key from the HINDSIGHT_API_TENANT_API_KEY line in ~/rakazo-stack/secrets.env, and Connect. \
+    With only one Space, Rakazo hides Settings for this Space: Settings → Memory → Connect, with the same steps, connects the owner's account instead, and every Space of theirs without its own connection follows it. \
+    On Rakazo v0.16.0, Settings → Memory → Connect memory provider connects the Space that's open.";
 
 /// Run inside `hindsight`: creates banks the way a new Rakazo bot's first write does, in
 /// chunks mode, which needs no LLM. Prints one JSON line of each call's status.
