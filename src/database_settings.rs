@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::answers::{FrontEnd, OWNER_PASSWORD_VAR, PASSWORD_TRIES, Password, PasswordUse};
 use crate::checklist::Checklist;
 use crate::lemonade::{RELAY_ORIGIN, RELAY_URL, SPEECH_MODEL, TRANSCRIPTION_MODEL};
-use crate::memory::{CONNECT_STEPS, ConnectedSpace};
+use crate::memory::{CONNECT_STEPS, ConnectedSpace, OTHER_CONNECT_ROUTES};
 use crate::model_provider::{Choice, OwnerModel, Provider};
 use crate::settings::Settings;
 
@@ -545,16 +545,16 @@ fn memory_to_fill(
 }
 
 /// With memory off, one item for each Space still connected to Hindsight (spec §7).
-pub fn still_connected(rakazo: &dyn Rakazo, checklist: &mut Checklist) {
+/// `rakazo_tag` is the Rakazo version the Instance runs, which decides where a Space's own
+/// connection is.
+pub fn still_connected(rakazo: &dyn Rakazo, rakazo_tag: &str, checklist: &mut Checklist) {
     match rakazo.spaces_on_hindsight() {
         Ok(spaces) => {
             for space in &spaces {
-                checklist.add(crate::memory::still_connected_item(space));
+                checklist.add(crate::memory::still_connected_item(space, rakazo_tag));
             }
         }
-        Err(err) => checklist.add(format!(
-            "Setup couldn't check which Spaces are still connected to Hindsight: {err}. Each Space's owner checks Settings → Memory and disconnects Hindsight there."
-        )),
+        Err(err) => checklist.add(crate::memory::spaces_unchecked_item(&err, rakazo_tag)),
     }
 }
 
@@ -645,7 +645,7 @@ fn account_memory_unchecked(reason: &str) -> String {
 
 fn memory_not_connected(reason: &str) -> String {
     format!(
-        "The default Space wasn't connected to memory: {reason}. Run `rakazo-stack setup` again, or connect it in Rakazo: {CONNECT_STEPS}."
+        "The default Space wasn't connected to memory: {reason}. Run `rakazo-stack setup` again, or connect it in Rakazo: {CONNECT_STEPS}. {OTHER_CONNECT_ROUTES}"
     )
 }
 
@@ -1695,7 +1695,8 @@ mod tests {
         let item = checklist.items().next().unwrap();
         assert!(
             item.starts_with("The default Space wasn't connected to memory: Hindsight rejected the API key (HTTP 400).")
-                && item.contains("Settings → Memory → Connect memory provider → Hindsight → Advanced → Self-hosted"),
+                && item.contains("connect it in Rakazo: Settings → Spaces → the Space → Settings for this Space → Memory provider → Customize")
+                && item.ends_with("connects the Space that's open."),
             "{item}"
         );
         assert!(rakazo.calls.borrow().ends_with(&["sign-out"]));
@@ -1719,7 +1720,7 @@ mod tests {
             &mut checklist,
         );
         assert_eq!(*rakazo.calls.borrow(), ["detect"]);
-        still_connected(&rakazo, &mut checklist);
+        still_connected(&rakazo, "v0.18.0", &mut checklist);
         let items: Vec<_> = checklist.items().collect();
         assert_eq!(items.len(), 3);
         assert!(items[0].contains("\"Personal\", connected by owner@example.com,"));
