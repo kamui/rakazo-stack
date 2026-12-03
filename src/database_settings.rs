@@ -164,6 +164,9 @@ pub trait Rakazo {
     fn default_space(&self, email: &str) -> Result<Option<DefaultSpace>, String>;
     /// Read-only: every Space connected to Hindsight, whoever connected it.
     fn spaces_on_hindsight(&self) -> Result<Vec<ConnectedSpace>, String>;
+    /// Read-only: whether the user has an account copy of the memory connection, to any
+    /// provider. Rakazo seals which one.
+    fn account_memory_exists(&self, email: &str) -> Result<bool, String>;
     fn bootstrap_owner(&self, email: &str, password: &Password) -> Result<(), String>;
     fn sign_in(&self, email: &str, password: &Password) -> Result<Session, SignInError>;
     /// `POST /rpc/voice/connect` with the relay, `kokoro-v1` and this OS's Whisper model.
@@ -187,6 +190,9 @@ pub trait Rakazo {
         space_id: &str,
         tenant_key: &str,
     ) -> Result<(), String>;
+    /// `POST /rpc/memory/providerConfig` for the account copy: whether it is on this
+    /// Instance's Hindsight.
+    fn account_memory_on_hindsight(&self, session: &Session) -> Result<bool, String>;
     fn sign_out(&self, session: Session) -> Result<(), String>;
 }
 
@@ -207,6 +213,9 @@ pub struct Fillable<'a> {
     pub voice_model_due: Option<&'a mut Option<String>>,
     /// Hindsight's tenant key, when memory is on.
     pub memory: Option<&'a str>,
+    /// Memory is off, so an account copy of the Owner's memory connection on Hindsight is
+    /// a Checklist item.
+    pub account_memory: bool,
     pub model: Option<ModelFill<'a>>,
 }
 
@@ -287,7 +296,25 @@ pub fn fill_in(
         _ => None,
     };
     let fill_memory = memory_space.is_some() || (fill_owner && fillable.memory.is_some());
-    if !fill_owner && !fill_voice && !fill_memory && connect.is_none() && voice_model.is_none() {
+    // Only a session can read which provider the account copy is on.
+    let check_account_memory = fillable.account_memory
+        && owner_present
+        && match rakazo.account_memory_exists(email) {
+            Ok(exists) => exists,
+            Err(err) => {
+                checklist.add(account_memory_unchecked(&format!(
+                    "setup couldn't check Rakazo's database for it ({err})"
+                )));
+                false
+            }
+        };
+    if !fill_owner
+        && !fill_voice
+        && !fill_memory
+        && connect.is_none()
+        && voice_model.is_none()
+        && !check_account_memory
+    {
         return;
     }
 
@@ -307,6 +334,9 @@ pub fn fill_in(
         }
         if fill_memory {
             checklist.add(memory_not_connected(reason));
+        }
+        if check_account_memory {
+            checklist.add(account_memory_unchecked(reason));
         }
     };
     let asked = password.is_none();
@@ -377,6 +407,9 @@ pub fn fill_in(
         if memory_space.is_some() {
             checklist.add(memory_not_connected(&reason));
         }
+        if check_account_memory {
+            checklist.add(account_memory_unchecked(&reason));
+        }
         return;
     };
     if fill_voice {
@@ -414,6 +447,13 @@ pub fn fill_in(
         match rakazo.connect_memory(&session, &space, key) {
             Ok(()) => record(filled, DatabaseSetting::Memory),
             Err(err) => checklist.add(memory_not_connected(&err)),
+        }
+    }
+    if check_account_memory {
+        match rakazo.account_memory_on_hindsight(&session) {
+            Ok(true) => checklist.add(crate::memory::account_still_connected_item(email)),
+            Ok(false) => {}
+            Err(err) => checklist.add(account_memory_unchecked(&err)),
         }
     }
     if let Err(err) = rakazo.sign_out(session) {
@@ -596,6 +636,12 @@ fn voice_not_connected(reason: &str) -> String {
     )
 }
 
+fn account_memory_unchecked(reason: &str) -> String {
+    format!(
+        "Memory is off, and setup couldn't check whether the Owner's account memory connection is on Hindsight: {reason}. Run `rakazo-stack setup` again, or open Settings → Memory as the Owner: if it shows Hindsight, disconnect it there, because until then each reply in a Space that follows it first tries a recall that fails."
+    )
+}
+
 fn memory_not_connected(reason: &str) -> String {
     format!(
         "The default Space wasn't connected to memory: {reason}. Run `rakazo-stack setup` again, or connect it in Rakazo: {CONNECT_STEPS}."
@@ -632,6 +678,9 @@ mod tests {
         credentials_error: Option<String>,
         voice_ids: RefCell<Vec<Option<String>>>,
         memory_error: Option<String>,
+        /// The provider of the Owner's account copy of the memory connection.
+        account_memory: Option<&'static str>,
+        account_memory_error: Option<String>,
         /// The providers the Owner has a connection to.
         connections: RefCell<Vec<Provider>>,
         model_error: Option<String>,
@@ -720,6 +769,18 @@ mod tests {
                     by: None,
                 },
             ])
+        }
+        fn account_memory_exists(&self, _email: &str) -> Result<bool, String> {
+            self.calls.borrow_mut().push("detect account memory");
+            match &self.account_memory_error {
+                Some(err) => Err(err.clone()),
+                None => Ok(self.account_memory.is_some()),
+            }
+        }
+        fn account_memory_on_hindsight(&self, session: &Session) -> Result<bool, String> {
+            assert_eq!(session.token, "placeholder-token");
+            self.calls.borrow_mut().push("account memory provider");
+            Ok(self.account_memory == Some("hindsight"))
         }
         fn connect_memory(
             &self,
@@ -1662,6 +1723,160 @@ mod tests {
         assert_eq!(items.len(), 3);
         assert!(items[0].contains("\"Personal\", connected by owner@example.com,"));
         assert!(items[1].contains("\"Team\" is still connected"));
+    }
+
+    /// A memory-off run's fill-in with nothing else to fill: the Checklist items it added.
+    fn memory_off(
+        rakazo: &FakeRakazo,
+        front: &mut dyn FrontEnd,
+        password: Option<Password>,
+    ) -> Vec<String> {
+        let mut checklist = Checklist::default();
+        let standing = Checklist::default().items().count();
+        fill_in(
+            rakazo,
+            front,
+            EMAIL,
+            password,
+            Fillable {
+                account_memory: true,
+                ..Default::default()
+            },
+            &mut vec![DatabaseSetting::Owner],
+            &mut checklist,
+        );
+        let items: Vec<_> = checklist.items().map(str::to_string).collect();
+        items[..items.len() - standing].to_vec()
+    }
+
+    fn with_account_memory(provider: &'static str) -> FakeRakazo {
+        FakeRakazo {
+            owner: RefCell::new(true),
+            account_memory: Some(provider),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn memory_off_lists_the_owners_account_copy_only_when_it_is_on_hindsight() {
+        let rakazo = with_account_memory("hindsight");
+        let items = memory_off(&rakazo, &mut Silent, Some(password()));
+        assert_eq!(
+            *rakazo.calls.borrow(),
+            [
+                "detect",
+                "detect account memory",
+                "sign-in",
+                "account memory provider",
+                "sign-out"
+            ]
+        );
+        assert_eq!(
+            items,
+            [crate::memory::account_still_connected_item(EMAIL)],
+            "{items:?}"
+        );
+        assert!(
+            items[0].starts_with("Memory is off, but the Owner account owner@example.com is still connected to Hindsight")
+                && items[0].contains("Disconnect it under Settings → Memory"),
+            "{}",
+            items[0]
+        );
+
+        let rakazo = with_account_memory("mem0");
+        assert!(memory_off(&rakazo, &mut Silent, Some(password())).is_empty());
+        assert!(rakazo.calls.borrow().contains(&"sign-out"));
+    }
+
+    #[test]
+    fn memory_off_without_an_account_copy_never_signs_in() {
+        let rakazo = with_owner();
+        assert!(memory_off(&rakazo, &mut Silent, None).is_empty());
+        assert_eq!(*rakazo.calls.borrow(), ["detect", "detect account memory"]);
+    }
+
+    #[test]
+    fn an_account_copy_setup_cannot_read_says_where_to_look() {
+        let unchecked = "Memory is off, and setup couldn't check whether the Owner's account memory connection is on Hindsight: ";
+        let rakazo = with_account_memory("hindsight");
+        let items = memory_off(&rakazo, &mut scripted(), None);
+        assert_eq!(*rakazo.calls.borrow(), ["detect", "detect account memory"]);
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert!(
+            items[0].starts_with(&format!(
+                "{unchecked}no Owner password was given (set RAKAZO_STACK_OWNER_PASSWORD)."
+            )) && items[0].contains(
+                "open Settings → Memory as the Owner: if it shows Hindsight, disconnect it there"
+            ),
+            "{}",
+            items[0]
+        );
+
+        let rakazo = FakeRakazo {
+            sign_in_error: Some("HTTP 502".into()),
+            ..with_account_memory("hindsight")
+        };
+        let items = memory_off(&rakazo, &mut Silent, Some(password()));
+        assert!(!rakazo.calls.borrow().contains(&"account memory provider"));
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert!(
+            items[0].starts_with(&format!(
+                "{unchecked}setup couldn't sign in as the Owner (HTTP 502)."
+            )),
+            "{}",
+            items[0]
+        );
+
+        let rakazo = FakeRakazo {
+            account_memory_error: Some("relation \"secrets\" does not exist".into()),
+            ..with_owner()
+        };
+        let items = memory_off(&rakazo, &mut Silent, None);
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert!(
+            items[0].starts_with(&format!(
+                "{unchecked}setup couldn't check Rakazo's database for it (relation \"secrets\" does not exist)."
+            )),
+            "{}",
+            items[0]
+        );
+    }
+
+    #[test]
+    fn memory_on_or_a_new_owner_never_reads_an_account_copy() {
+        let rakazo = FakeRakazo {
+            account_memory: Some("hindsight"),
+            ..Default::default()
+        };
+        let mut filled = Vec::new();
+        fill_in(
+            &rakazo,
+            &mut Silent,
+            EMAIL,
+            Some(password()),
+            Fillable {
+                account_memory: true,
+                ..Default::default()
+            },
+            &mut filled,
+            &mut Checklist::default(),
+        );
+        assert_eq!(
+            *rakazo.calls.borrow(),
+            ["detect", "bootstrap-owner", "sign-in", "sign-out"]
+        );
+
+        let rakazo = FakeRakazo {
+            memory: RefCell::new(true),
+            ..with_account_memory("hindsight")
+        };
+        fill_memory(
+            &rakazo,
+            &mut Silent,
+            None,
+            &mut vec![DatabaseSetting::Owner],
+        );
+        assert_eq!(*rakazo.calls.borrow(), ["detect", "default-space"]);
     }
 
     fn fill_model(

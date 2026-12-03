@@ -184,6 +184,10 @@ impl Rakazo for LocalRakazo<'_> {
         serde_json::from_str(&reply).map_err(|err| format!("unexpected reply from Postgres: {err}"))
     }
 
+    fn account_memory_exists(&self, email: &str) -> Result<bool, String> {
+        self.exists(&account_memory_query(email))
+    }
+
     fn bootstrap_owner(&self, email: &str, password: &Password) -> Result<(), String> {
         let input = serde_json::json!({ "email": email, "password": password.expose() });
         self.exec(
@@ -258,6 +262,16 @@ impl Rakazo for LocalRakazo<'_> {
             &connect_memory_body(tenant_key),
         )
         .map(drop)
+    }
+
+    fn account_memory_on_hindsight(&self, session: &Session) -> Result<bool, String> {
+        let reply = self.post(
+            "/rpc/memory/providerConfig",
+            Some(session),
+            &[],
+            r#"{"json":{"scope":"account"}}"#,
+        )?;
+        on_hindsight(&reply)
     }
 
     fn sign_out(&self, session: Session) -> Result<(), String> {
@@ -376,14 +390,22 @@ fn without_key(message: String, key: &str) -> String {
     }
 }
 
+/// The user `u`'s account copy of the memory connection, which each Space they own follows
+/// unless it has its own. Rakazo v0.17.0 and later seal it, provider included, in a `secrets`
+/// row of this kind with no Space; v0.16.0 has no such row.
+const ACCOUNT_MEMORY: &str = "SELECT 1 FROM secrets a WHERE a.\"userId\" = u.id \
+     AND a.\"spaceId\" IS NULL AND a.kind = 'memory-provider-account'";
+
 /// The Space Rakazo opens first for the user (its default, earliest joined), as JSON, and
-/// whether it has a memory connection to any provider: one setup didn't make is left alone.
+/// whether it has a memory connection to any provider, its own or the user's account copy:
+/// one setup didn't make is left alone.
 fn default_space_query(email: &str) -> String {
     let literal = email.replace('\'', "''");
     format!(
         "SET default_transaction_read_only = on;\n\
          SELECT json_build_object('id', m.\"spaceId\", 'memory', EXISTS \
-         (SELECT 1 FROM space_memory_configs c WHERE c.\"spaceId\" = m.\"spaceId\")) \
+         (SELECT 1 FROM space_memory_configs c WHERE c.\"spaceId\" = m.\"spaceId\") \
+         OR EXISTS ({ACCOUNT_MEMORY})) \
          FROM space_members m JOIN spaces s ON s.id = m.\"spaceId\" JOIN \"user\" u ON u.id = m.\"userId\" \
          WHERE u.email = '{literal}' AND s.\"isDefault\" AND s.\"deletingAt\" IS NULL \
          ORDER BY m.\"createdAt\", m.id LIMIT 1;\n"
@@ -395,6 +417,46 @@ const SPACES_ON_HINDSIGHT: &str = "SET default_transaction_read_only = on;\n\
      ORDER BY s.name), '[]') FROM space_memory_configs c JOIN spaces s ON s.id = c.\"spaceId\" \
      LEFT JOIN \"user\" u ON u.id = c.\"userId\" WHERE c.provider = 'hindsight';\n";
 
+fn account_memory_query(email: &str) -> String {
+    let literal = email.replace('\'', "''");
+    format!(
+        "SET default_transaction_read_only = on;\n\
+         SELECT EXISTS (SELECT 1 FROM \"user\" u WHERE u.email = '{literal}' \
+         AND EXISTS ({ACCOUNT_MEMORY}));\n"
+    )
+}
+
+/// Where Rakazo reaches the Instance's Hindsight on the Compose network.
+const HINDSIGHT_URL: &str = "http://hindsight:8888";
+
+/// `memory.providerConfig`'s reply: `null` without a connection. A connection to Hindsight
+/// Cloud, or to another Hindsight, keeps working while this Instance's is off.
+fn on_hindsight(reply: &str) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct Settings {
+        #[serde(rename = "baseUrl")]
+        base_url: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Connection {
+        provider: String,
+        settings: Settings,
+    }
+    #[derive(serde::Deserialize)]
+    struct Reply {
+        json: Option<Connection>,
+    }
+    let reply: Reply = serde_json::from_str(reply)
+        .map_err(|err| format!("unexpected reply from Rakazo's memory.providerConfig: {err}"))?;
+    Ok(reply.json.is_some_and(|connection| {
+        connection.provider == "hindsight"
+            && connection
+                .settings
+                .base_url
+                .is_some_and(|url| url.trim_end_matches('/') == HINDSIGHT_URL)
+    }))
+}
+
 /// Spec §7 step 9: nothing for `retainConversations` or the other toggles, so Rakazo's
 /// defaults stay. Without `scope`, Rakazo v0.18.0 saves the connection to the account
 /// instead of the Space; v0.16.0 drops the key it doesn't know.
@@ -403,7 +465,7 @@ fn connect_memory_body(tenant_key: &str) -> String {
         "json": {
             "scope": "space",
             "provider": "hindsight",
-            "settings": { "mode": "local", "baseUrl": "http://hindsight:8888" },
+            "settings": { "mode": "local", "baseUrl": HINDSIGHT_URL },
             "credentials": { "apiKey": tenant_key },
         }
     })
@@ -519,6 +581,67 @@ mod tests {
         assert!(query.starts_with("SET default_transaction_read_only = on;"));
         assert!(query.contains("u.email = 'o''wner@example.com'"));
         assert!(SPACES_ON_HINDSIGHT.starts_with("SET default_transaction_read_only = on;"));
+    }
+
+    #[test]
+    fn the_account_copy_counts_as_the_default_spaces_memory_on_every_release() {
+        let row = "EXISTS (SELECT 1 FROM secrets a WHERE a.\"userId\" = u.id \
+                   AND a.\"spaceId\" IS NULL AND a.kind = 'memory-provider-account')";
+        let space = default_space_query("owner@example.com");
+        assert!(
+            space.contains(&format!(
+                "(SELECT 1 FROM space_memory_configs c WHERE c.\"spaceId\" = m.\"spaceId\") OR {row})"
+            )),
+            "{space}"
+        );
+        let account = account_memory_query("o'wner@example.com");
+        assert!(account.starts_with("SET default_transaction_read_only = on;"));
+        assert!(
+            account.contains(&format!("u.email = 'o''wner@example.com' AND {row}")),
+            "{account}"
+        );
+        // v0.16.0's `secrets` has no `organizationId`.
+        assert!(!space.contains("organizationId") && !account.contains("organizationId"));
+    }
+
+    // Schema-derived from v0.18.0's `SpaceMemoryConfigSchema`, not recorded; the date is made up.
+    const ACCOUNT_ON_HINDSIGHT: &str = r#"{"json":{"provider":"hindsight","settings":{"mode":"local","baseUrl":"http://hindsight:8888"},"defaultMemoryScope":"isolated","updatedAt":"2026-01-01T00:00:00.000Z"},"meta":[]}"#;
+
+    #[test]
+    fn reads_whether_the_account_copy_is_on_hindsight() {
+        assert_eq!(on_hindsight(ACCOUNT_ON_HINDSIGHT), Ok(true));
+        let other =
+            ACCOUNT_ON_HINDSIGHT.replace(r#""provider":"hindsight""#, r#""provider":"mem0""#);
+        assert_eq!(on_hindsight(&other), Ok(false));
+        let slash = ACCOUNT_ON_HINDSIGHT.replace("hindsight:8888", "hindsight:8888/");
+        assert_eq!(on_hindsight(&slash), Ok(true));
+        let cloud = r#"{"json":{"provider":"hindsight","settings":{"mode":"cloud"},"defaultMemoryScope":"isolated","updatedAt":"2026-01-01T00:00:00.000Z"},"meta":[]}"#;
+        assert_eq!(on_hindsight(cloud), Ok(false));
+        let elsewhere =
+            ACCOUNT_ON_HINDSIGHT.replace("hindsight:8888", "hindsight.example.com:8888");
+        assert_eq!(on_hindsight(&elsewhere), Ok(false));
+        assert_eq!(on_hindsight(r#"{"json":null,"meta":[]}"#), Ok(false));
+        assert!(on_hindsight("<html>").is_err());
+    }
+
+    #[test]
+    fn the_account_copy_is_read_with_the_account_scope() {
+        let docker = Docker::find(Platform::Linux).unwrap();
+        let agent = crate::http::agent();
+        let (origin, served) = stub(200, ACCOUNT_ON_HINDSIGHT);
+        let rakazo = LocalRakazo {
+            docker: &docker,
+            folder: Path::new("."),
+            agent: &agent,
+            origin: &origin,
+        };
+        let session = Session {
+            token: "placeholder-token".into(),
+        };
+        assert_eq!(rakazo.account_memory_on_hindsight(&session), Ok(true));
+        let request = served.join().unwrap();
+        assert_eq!(request.line, "POST /rpc/memory/providerConfig HTTP/1.1");
+        assert_eq!(request.body, r#"{"json":{"scope":"account"}}"#);
     }
 
     #[test]
@@ -701,7 +824,13 @@ mod tests {
         fn spaces_on_hindsight(&self) -> Result<Vec<ConnectedSpace>, String> {
             unreachable!()
         }
+        fn account_memory_exists(&self, _: &str) -> Result<bool, String> {
+            unreachable!()
+        }
         fn connect_memory(&self, _: &Session, _: &str, _: &str) -> Result<(), String> {
+            unreachable!()
+        }
+        fn account_memory_on_hindsight(&self, _: &Session) -> Result<bool, String> {
             unreachable!()
         }
         fn sign_out(&self, _: Session) -> Result<(), String> {
