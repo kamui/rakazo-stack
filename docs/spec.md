@@ -116,7 +116,7 @@ Every `setup`, `update` and `restore` run starts with preflight; `backup` and `u
 
 | Check | Result | Ticket |
 |---|---|---|
-| Another `rakazo-stack` command holds the lock in the Instance folder (every command but `uninstall` creates the folder to hold it; see [§16](#16-rakazo-stack-restore) for `restore`) | stop: "another rakazo-stack command is running" | [#32](https://github.com/kamui/rakazo-stack/issues/32) |
+| Another `rakazo-stack` command holds the lock in the Instance folder (every command but `logs` and `uninstall` creates the folder to hold it; see [§16](#16-rakazo-stack-restore) for `restore`) | stop: "another rakazo-stack command is running" | [#32](https://github.com/kamui/rakazo-stack/issues/32) |
 | WSL: the home directory is under `/mnt/` | stop | [#29](https://github.com/kamui/rakazo-stack/issues/29) |
 | Docker server API < 1.45, or `docker compose version` < 2.24.4 | stop, with install instructions | [#18](https://github.com/kamui/rakazo-stack/issues/18) |
 | Linux: Docker Desktop for Linux is the active engine | stop | [#9, #18] |
@@ -308,7 +308,7 @@ Fixed at `~/rakazo-stack` on every OS, with no option to move it. On Windows tha
 - Compose files sit beside `.env` because Compose reads `.env` and resolves relative paths from the project folder ([#29](https://github.com/kamui/rakazo-stack/issues/29)).
 - The only data inside the folder is native lemond's files on macOS (about 2 GB of models) ([#29](https://github.com/kamui/rakazo-stack/issues/29)).
 - Outside the folder: the macOS LaunchAgent plist, `~/Library/LaunchAgents/com.github.kamui.rakazo-stack.lemond.plist` (mode 600) ([#17](https://github.com/kamui/rakazo-stack/issues/17), [#70](https://github.com/kamui/rakazo-stack/issues/70)), Backups in `~/rakazo-stack-backups/` ([#30](https://github.com/kamui/rakazo-stack/issues/30)), and the program in `~/.local/bin/rakazo-stack` ([#35](https://github.com/kamui/rakazo-stack/issues/35)).
-- The lock that every command takes, and the timestamp of the last update check (`.update-check`), also live in the Instance folder ([#32](https://github.com/kamui/rakazo-stack/issues/32), [#73](https://github.com/kamui/rakazo-stack/issues/73)).
+- The lock that every command but `logs` takes, and the timestamp of the last update check (`.update-check`), also live in the Instance folder ([#32](https://github.com/kamui/rakazo-stack/issues/32), [#73](https://github.com/kamui/rakazo-stack/issues/73)).
 
 ### `settings.json`
 
@@ -1097,7 +1097,7 @@ Removes the Instance and everything setup put on the machine, in one command, an
 
 ### Before anything changes
 
-1. **An Instance folder, then the lock.** Without `~/rakazo-stack`, or with one holding only `.lock` ([§16](#rules)), it stops before taking the lock, so it creates nothing, and says how to delete the program. Otherwise it takes the lock like every command. It runs no preflight.
+1. **An Instance folder, then the lock.** Without `~/rakazo-stack`, or with one holding only `.lock` ([§16](#rules)), it stops before taking the lock, so it creates nothing, and says how to delete the program. Otherwise it takes the lock like every command but `logs`. It runs no preflight.
 2. **The name.** On a terminal it says what goes and offers a Backup: "Take a Backup first? [Y/n]", where Enter takes one under `backup`'s passphrase rules ([§15](#15-rakazo-stack-backup)). It asks the images question ([below](#steps-2)), then for the Instance's name, the Compose project name `rakazo-stack`, as `restore --replace` does. Only once the name matches does it start its run log ([§6](#run-logs)) and take the Backup, and a failed Backup stops the run. The log goes with the Instance folder, so it stays only when the run stops before that. A scripted run passes `--confirm rakazo-stack` instead and is asked nothing: it takes no Backup, and deletes images only with `--delete-images`. Without a terminal and without `--confirm` it stops. A wrong name changes nothing.
 3. **Backups inside the Instance folder.** A Backup written with `--output` to a folder under `~/rakazo-stack` would go with it, so when the folder holds any `rakazo-stack-backup-*.tar.age` it stops, names them and says to move them out. A folder in it that it can't list for a reason other than permissions, such as a path past `PATH_MAX`, which the delete still reaches, stops it too.
 4. **The stack files.** When `.env` is gone but the Compose project still has containers or volumes, Compose can't remove them, so it stops and says to run `setup`, which writes `.env` again, then `uninstall`.
