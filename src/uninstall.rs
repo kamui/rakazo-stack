@@ -483,10 +483,11 @@ impl Uninstall<'_> {
         Ok(restore::instance_volumes(&listing, project))
     }
 
-    /// Other Compose projects with Rakazo's `supervisor` running.
+    /// Other Compose projects with a Rakazo `supervisor` container, running or stopped.
     fn other_supervisors(&self, project: &str) -> Result<Vec<String>, String> {
         let listing = self.docker(&[
             "ps",
+            "-a",
             "--filter",
             "label=com.docker.compose.service=supervisor",
             "--format",
@@ -566,13 +567,13 @@ fn computer_owner(project: &str) -> String {
         .collect()
 }
 
-/// Why the firewall's rules must stay: another Compose project runs Rakazo's supervisor,
-/// or a `rakazo-c` bridge on the engine is another Rakazo's. The shared probe network
-/// is no one Rakazo's.
+/// Why the firewall's rules must stay: another Compose project has Rakazo's supervisor,
+/// running or stopped, or a `rakazo-c` bridge on the engine is another Rakazo's. The
+/// shared probe network is no one Rakazo's.
 fn needed_elsewhere(owner: &str, supervisors: &[String], networks: &[Network]) -> Option<String> {
     if !supervisors.is_empty() {
         return Some(format!(
-            "another Compose project on this Docker engine runs Rakazo's supervisor ({})",
+            "another Compose project on this Docker engine has Rakazo's supervisor ({})",
             supervisors.join(", ")
         ));
     }
@@ -755,7 +756,7 @@ mod tests {
 
         let reason = needed_elsewhere(&ours, &["rkst-b".into()], &[]).unwrap();
         assert!(
-            reason.contains("runs Rakazo's supervisor (rkst-b)"),
+            reason.contains("has Rakazo's supervisor (rkst-b)"),
             "{reason}"
         );
 

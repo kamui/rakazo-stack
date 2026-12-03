@@ -4006,12 +4006,14 @@ fn uninstall_removes_the_instance_and_keeps_the_rules_another_one_needs() {
         "the interrupted run stopped part way"
     );
 
+    let stopped = second.compose(&["stop", "supervisor"]);
+    assert!(stopped.status.success(), "{}", text(&stopped));
     let out = first.uninstall(&confirm);
     let out_text = text(&out);
     assert!(out.status.success(), "{out_text}");
     assert!(
         out_text.contains(&format!(
-            "The bot-computer firewall's rules stay, because another Compose project on this Docker engine runs Rakazo's supervisor ({})",
+            "The bot-computer firewall's rules stay, because another Compose project on this Docker engine has Rakazo's supervisor ({})",
             second.project
         )),
         "{out_text}"
