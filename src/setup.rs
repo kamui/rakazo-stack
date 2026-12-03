@@ -427,6 +427,7 @@ impl Setup<'_> {
                 voice: voice_ready,
                 voice_model_due: Some(&mut settings.voice_model_due),
                 memory: tenant_key,
+                account_memory: stack.hindsight.is_none(),
                 model: owner_model.map(|model| database_settings::ModelFill {
                     model,
                     due: &mut settings.model_connection_due,

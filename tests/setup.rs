@@ -1905,8 +1905,26 @@ socket.on("timeout", () => { console.log("unreachable"); process.exit(0); });
     );
     let units = db_sql("SELECT count(*) FROM memory_units");
 
-    // Off: both containers stop, the volume stays, and the still-connected Space is listed.
-    let mut off_env = vec![("RAKAZO_STACK_MEMORY", "off")];
+    // The Owner's account copy of the memory connection (Rakazo v0.17.0 and later), as
+    // Settings → Memory connects it.
+    let owner = OwnerSession::sign_in(&instance.origin());
+    owner.rpc(
+        "memory/connectProvider",
+        serde_json::json!({
+            "scope": "account",
+            "provider": "hindsight",
+            "settings": { "mode": "local", "baseUrl": "http://hindsight:8888" },
+            "credentials": { "apiKey": tenant_key },
+        }),
+    );
+    owner.sign_out();
+
+    // Off: both containers stop, the volume stays, and the still-connected Space and
+    // account copy are listed.
+    let mut off_env = vec![
+        ("RAKAZO_STACK_MEMORY", "off"),
+        ("RAKAZO_STACK_OWNER_PASSWORD", OWNER_PASSWORD),
+    ];
     off_env.extend(UNREACHABLE);
     let off = instance.setup(&["--no-questions"], &off_env);
     let off_text = text(&off);
@@ -1940,13 +1958,25 @@ socket.on("timeout", () => { console.log("unreachable"); process.exit(0); });
         ))),
         "{off_text}"
     );
+    assert!(
+        items.iter().any(|item| item.starts_with(&format!(
+            "Memory is off, but the Owner account {OWNER_EMAIL} is still connected to Hindsight,"
+        ))),
+        "{off_text}"
+    );
     assert!(!items.contains(&ANOTHER_SPACE_ITEM.to_string()));
     let settings: serde_json::Value =
         serde_json::from_slice(&fs::read(folder.join("settings.json")).unwrap()).unwrap();
     assert_eq!(settings["memory"], "off");
     assert_eq!(settings["components"]["hindsight"], *hindsight);
 
-    // On again: the same version, and the old memories are back.
+    // On again: the same version, and the old memories are back. The default Space, with
+    // no row of its own and never filled by setup, follows the account copy, so setup
+    // leaves it alone.
+    instance.sql("DELETE FROM space_memory_configs");
+    let mut settings = settings;
+    settings["filled_by_setup"] = serde_json::json!(["owner", "voice"]);
+    fs::write(folder.join("settings.json"), settings.to_string()).unwrap();
     let secrets_before = fs::read(folder.join("secrets.env")).unwrap();
     let mut on_env = vec![("RAKAZO_STACK_MEMORY", "on")];
     on_env.extend(UNREACHABLE);
@@ -1959,6 +1989,17 @@ socket.on("timeout", () => { console.log("unreachable"); process.exit(0); });
     );
     assert_eq!(db_sql("SELECT count(*) FROM memory_units"), units);
     assert!(checklist(&on).contains(&ANOTHER_SPACE_ITEM.to_string()));
+    assert_eq!(
+        instance.sql("SELECT count(*) FROM space_memory_configs"),
+        "0",
+        "{on_text}"
+    );
+    assert!(
+        !checklist(&on)
+            .iter()
+            .any(|item| item.contains("connected to memory")),
+        "{on_text}"
+    );
 
     for secret in secret_values(&folder) {
         for output in [&first_text, &off_text, &on_text] {

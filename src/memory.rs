@@ -201,6 +201,13 @@ pub fn still_connected_item(connected: &ConnectedSpace) -> String {
     )
 }
 
+/// The Owner's account copy, which every Space they own follows unless it has its own.
+pub fn account_still_connected_item(email: &str) -> String {
+    format!(
+        "Memory is off, but the Owner account {email} is still connected to Hindsight, and every Space it owns without its own memory connection follows it. Disconnect it under Settings → Memory, because until then each reply in those Spaces first tries a recall that fails."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
