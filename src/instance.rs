@@ -97,8 +97,8 @@ impl InstanceFolder {
         Ok(())
     }
 
-    /// Takes the lock that `setup`, `update`, `backup` and `restore` share. It is held
-    /// until the returned guard drops, and released by the OS if the process dies.
+    /// Takes the lock that every command but `logs` shares (spec §6). It is held until
+    /// the returned guard drops, and released by the OS if the process dies.
     pub fn lock(&self) -> Result<InstanceLock, LockError> {
         fs::create_dir_all(&self.path).map_err(LockError::Io)?;
         fs::set_permissions(&self.path, fs::Permissions::from_mode(0o700))
