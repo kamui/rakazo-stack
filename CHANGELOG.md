@@ -15,6 +15,7 @@ Notable changes to rakazo-stack. The format follows [Keep a Changelog](https://k
 - On Rakazo v0.18.0, setup connects memory to the default Space instead of the account, and the Checklist's memory steps connect one Space. ([#124](https://github.com/kamui/rakazo-stack/pull/124), [#131](https://github.com/kamui/rakazo-stack/pull/131))
 - When memory is off, the Checklist points each Space at its own settings on Rakazo v0.17.0 and later, and lists only Spaces on the Instance's own Hindsight. ([#132](https://github.com/kamui/rakazo-stack/pull/132), [#133](https://github.com/kamui/rakazo-stack/pull/133))
 - Setup fixes for problems found in the Apple-silicon test run. ([#117](https://github.com/kamui/rakazo-stack/pull/117))
+- On Windows, a program listening on Rakazo's web port at another address, such as Tailscale Serve on the tailnet address, no longer stops setup, update and restore. ([#134](https://github.com/kamui/rakazo-stack/pull/134))
 
 ## [0.1.0-rc.2] - 2026-11-27
 
