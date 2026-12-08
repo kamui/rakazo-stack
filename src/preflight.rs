@@ -475,12 +475,14 @@ fn windows_port_listening(port: u16) -> bool {
     netstat_shows_listener(&out, port)
 }
 
+/// A listener on another address of this machine (a LAN or tailnet address, as Windows
+/// Tailscale Serve uses) leaves `127.0.0.1` free.
 fn netstat_shows_listener(netstat: &str, port: u16) -> bool {
-    let suffix = format!(":{port}");
+    let taking = [format!("127.0.0.1:{port}"), format!("0.0.0.0:{port}")];
     netstat.lines().any(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
         matches!(fields.as_slice(), [_, local, _, state, ..]
-            if local.ends_with(&suffix) && state.eq_ignore_ascii_case("LISTENING"))
+            if taking.iter().any(|addr| addr == local) && state.eq_ignore_ascii_case("LISTENING"))
     })
 }
 
@@ -742,6 +744,14 @@ mod tests {
         assert!(!netstat_shows_listener(netstat, 5174));
         assert!(!netstat_shows_listener(
             "  TCP    10.0.0.5:5173   10.0.0.9:443   ESTABLISHED",
+            5173
+        ));
+        assert!(netstat_shows_listener(
+            "  TCP    0.0.0.0:5173   0.0.0.0:0   LISTENING",
+            5173
+        ));
+        assert!(!netstat_shows_listener(
+            "  TCP    100.64.0.5:5173   0.0.0.0:0   LISTENING",
             5173
         ));
     }
