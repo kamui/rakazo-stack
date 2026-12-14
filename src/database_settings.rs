@@ -2075,7 +2075,7 @@ mod tests {
             app_digest: "sha256:aaa".into(),
             computer_digest: "sha256:ccc".into(),
         });
-        settings.model_provider = provider.map(|p| Choice::Shared(p));
+        settings.model_provider = provider.map(Choice::Shared);
         settings
     }
 
