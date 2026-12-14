@@ -338,7 +338,7 @@ pub fn collect(
     } else {
         recorded_independent.or(old_memory_only)
     };
-    let enabled = if chosen.combined == Some(Choice::None) {
+    let enabled = if chosen.combined == Some(Choice::None) && chat.is_some() {
         Memory::Off
     } else {
         recorded_memory.unwrap_or_default()
@@ -510,7 +510,11 @@ impl<F: Fn(&str) -> Option<String>> FrontEnd for NoQuestions<F> {
             None => config.enabled,
         };
         let config = MemoryConfig { enabled, ..config };
-        if fresh && self.var(PROVIDER_VAR).is_none() {
+        if fresh
+            && self.var(PROVIDER_VAR).is_none()
+            && (self.var(CHAT_PROVIDER_VAR).is_some()
+                || self.var(&format!("RAKAZO_STACK_{MEMORY_KEY}")).is_some())
+        {
             Ok(config.select(config.default_choice(chat_key, fresh)))
         } else {
             Ok(config)
@@ -1312,6 +1316,71 @@ mod tests {
             model(&mut none, Some(anthropic()), SAVED),
             Ok((Choice::None, None))
         );
+    }
+
+    #[test]
+    fn scripted_rerun_shares_a_later_openrouter_key_after_a_keyless_default_setup() {
+        let mut front = NoQuestions {
+            env: env(&[
+                (OWNER_EMAIL_VAR, "owner@example.com"),
+                (OWNER_PASSWORD_VAR, "placeholder-password"),
+            ]),
+        };
+        let initial = collect_owner(&mut front, None, true).unwrap();
+        let mut rerun = NoQuestions {
+            env: env(&[("RAKAZO_STACK_OPENROUTER_API_KEY", "placeholder-key")]),
+        };
+        let restored = collect(
+            &mut rerun,
+            Some(&initial.owner_email),
+            Some(initial.model_provider),
+            Some(initial.memory),
+            initial.memory_provider,
+            &Secrets::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(restored.model_key.unwrap().expose(), "placeholder-key");
+        assert_eq!(restored.memory_provider, None);
+        assert_eq!(restored.memory, Memory::On);
+    }
+
+    #[test]
+    fn a_keyless_legacy_run_preserves_the_memory_preference_when_the_provider_returns() {
+        for enabled in [Memory::On, Memory::Off] {
+            let keyless = collect(
+                &mut NoQuestions {
+                    env: env(&[(PROVIDER_VAR, "none")]),
+                },
+                Some("owner@example.com"),
+                Some(Choice::Shared(Provider::OpenAi)),
+                Some(enabled),
+                None,
+                &Secrets::parse("OPENAI_API_KEY=placeholder-old"),
+                false,
+            )
+            .unwrap();
+            assert!(keyless.model_key.is_none() && keyless.memory_key.is_none());
+
+            let restored = collect(
+                &mut NoQuestions {
+                    env: env(&[
+                        (PROVIDER_VAR, "openai"),
+                        ("RAKAZO_STACK_OPENAI_API_KEY", "placeholder-new"),
+                    ]),
+                },
+                Some(&keyless.owner_email),
+                Some(keyless.model_provider),
+                Some(keyless.memory),
+                keyless.memory_provider,
+                &Secrets::default(),
+                false,
+            )
+            .unwrap();
+            assert_eq!(restored.model_key.unwrap().expose(), "placeholder-new");
+            assert_eq!(restored.memory_provider, None);
+            assert_eq!(restored.memory, enabled);
+        }
     }
 
     #[test]
