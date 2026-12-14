@@ -2190,9 +2190,18 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
     );
     assert!(instance.service_env("hindsight", "HINDSIGHT_API_LLM_API_KEY") == OPENAI_KEY);
     for service in ["api", "worker"] {
-        for variable in ["OPENAI_API_KEY", "HINDSIGHT_API_LLM_API_KEY"] {
-            assert!(instance.service_env(service, variable).is_empty());
-        }
+        let isolated = instance.compose(&[
+            "exec",
+            "-T",
+            service,
+            "sh",
+            "-c",
+            r#"test -z "$OPENAI_API_KEY" && test -z "$HINDSIGHT_API_LLM_API_KEY""#,
+        ]);
+        assert!(
+            isolated.status.success(),
+            "check key isolation in {service}"
+        );
     }
 }
 
