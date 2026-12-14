@@ -185,6 +185,12 @@ pub struct Answers {
     pub memory: Memory,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyRole {
+    Chat,
+    Memory(Memory),
+}
+
 pub struct ChatChoice {
     provider: Option<Provider>,
     combined: Option<Choice>,
@@ -244,7 +250,7 @@ pub trait FrontEnd {
     fn model_key(
         &mut self,
         provider: Provider,
-        slot: &'static str,
+        role: KeyRole,
         legacy_env: bool,
         saved: bool,
     ) -> Result<Option<PastedKey>, InputError>;
@@ -298,11 +304,12 @@ pub fn collect(
         Some(Choice::MemoryOnly(provider)) => Some(provider),
         _ => None,
     };
+    let recorded_chat = recorded_provider.and_then(Choice::chat_provider);
     let (model_key, chat_key_saved) = match chat {
         Some(provider) => {
             let share = chosen.combined == Some(Choice::Shared(provider));
             let slot = if share
-                && recorded_provider.and_then(Choice::chat_provider).is_none()
+                && recorded_chat.is_none()
                 && recorded_independent == chat
                 && secrets.get(provider.key_name()).is_none()
             {
@@ -310,11 +317,16 @@ pub fn collect(
             } else {
                 provider.key_name()
             };
-            let saved = secrets
-                .get(slot)
-                .filter(|_| share || old_memory_only != chat);
+            let memory_reserved = legacy_memory == chat
+                || (chosen.combined.is_none()
+                    && (old_memory_only == chat
+                        || (recorded_independent == chat
+                            && secrets.get(provider.key_name()).is_none())));
+            let saved = secrets.get(slot).filter(|_| {
+                (share || old_memory_only != chat) && (!memory_reserved || recorded_chat == chat)
+            });
             let key = pasted_key(saved, slot, |saved| {
-                front.model_key(provider, "CHAT_API_KEY", true, saved)
+                front.model_key(provider, KeyRole::Chat, !memory_reserved, saved)
             })?;
             let unchanged = key.as_ref().is_some_and(|key| Some(key.expose()) == saved);
             (key, unchanged)
@@ -343,24 +355,21 @@ pub fn collect(
     let memory = config.enabled;
     let (memory_key, memory_key_saved) = match memory_provider {
         Some(provider) => {
-            let legacy_slot = legacy_memory == Some(provider) || old_memory_only == Some(provider);
+            let legacy_slot = old_memory_only == Some(provider)
+                || (legacy_memory == Some(provider)
+                    && (chat != Some(provider) || chat != recorded_chat));
             let slot = if legacy_slot && secrets.get(provider.memory_key_name()).is_none() {
                 provider.key_name()
             } else {
                 provider.memory_key_name()
             };
             let saved = secrets.get(slot);
+            let legacy_env = legacy_memory == Some(provider)
+                || (chosen.combined.is_none()
+                    && (old_memory_only == Some(provider)
+                        || (recorded_independent == Some(provider) && chat != Some(provider))));
             let key = pasted_key(saved, slot, |saved| {
-                if memory == Memory::Off && legacy_memory.is_none() {
-                    return Ok(None);
-                }
-                front.model_key(
-                    provider,
-                    MEMORY_KEY,
-                    legacy_memory == Some(provider)
-                        || (chosen.combined.is_none() && old_memory_only == Some(provider)),
-                    saved,
-                )
+                front.model_key(provider, KeyRole::Memory(memory), legacy_env, saved)
             })?;
             let unchanged = key.as_ref().is_some_and(|key| Some(key.expose()) == saved);
             (key, unchanged)
@@ -458,10 +467,14 @@ impl<F: Fn(&str) -> Option<String>> FrontEnd for NoQuestions<F> {
     fn model_key(
         &mut self,
         provider: Provider,
-        slot: &'static str,
+        role: KeyRole,
         legacy_env: bool,
         _saved: bool,
     ) -> Result<Option<PastedKey>, InputError> {
+        let slot = match role {
+            KeyRole::Chat => "CHAT_API_KEY",
+            KeyRole::Memory(_) => MEMORY_KEY,
+        };
         let key = self.pasted(slot, provider.name())?;
         if key.is_none() && legacy_env {
             self.pasted(provider.key_name(), provider.name())
@@ -744,10 +757,13 @@ impl<P: Prompt> FrontEnd for Wizard<P> {
     fn model_key(
         &mut self,
         provider: Provider,
-        _: &'static str,
+        role: KeyRole,
         _: bool,
         saved: bool,
     ) -> Result<Option<PastedKey>, InputError> {
+        if role == KeyRole::Memory(Memory::Off) {
+            return Ok(None);
+        }
         let name = provider.name();
         let billing = if provider == Provider::Gemini {
             ", which must be billing-enabled"
@@ -1482,6 +1498,66 @@ mod tests {
         assert_eq!(answers.model_key.unwrap().expose(), "placeholder-chat");
         assert_eq!(answers.memory_provider, Some(Provider::OpenAi));
         assert_eq!(answers.memory_key.unwrap().expose(), "placeholder-memory");
+    }
+
+    #[test]
+    fn a_legacy_memory_only_key_stays_out_of_chat_at_the_same_provider() {
+        let vars = [
+            (PROVIDER_VAR, "openrouter-memory-only"),
+            (CHAT_PROVIDER_VAR, "openrouter"),
+            ("RAKAZO_STACK_OPENROUTER_API_KEY", "placeholder-memory"),
+        ];
+        let mut front = NoQuestions { env: env(&vars) };
+        let answers = collect_owner(&mut front, Some("owner@example.com"), false).unwrap();
+        assert!(answers.model_key.is_none());
+        assert_eq!(answers.memory_key.unwrap().expose(), "placeholder-memory");
+        let saved = Secrets::parse("OPENROUTER_API_KEY=placeholder-saved-chat");
+        let answers = collect(
+            &mut front,
+            Some("owner@example.com"),
+            Some(Choice::default()),
+            None,
+            None,
+            &saved,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            answers.model_key.unwrap().expose(),
+            "placeholder-saved-chat"
+        );
+        assert_eq!(answers.memory_key.unwrap().expose(), "placeholder-memory");
+    }
+
+    #[test]
+    fn legacy_memory_key_rotations_work_after_migration_even_while_disabled() {
+        let saved = Secrets::parse("MEMORY_OPENAI_API_KEY=placeholder-old");
+        for enabled in [Memory::On, Memory::Off] {
+            for scoped in [None, Some("placeholder-scoped")] {
+                let mut vars = vec![("RAKAZO_STACK_OPENAI_API_KEY", "placeholder-rotated")];
+                if let Some(value) = scoped {
+                    vars.push(("RAKAZO_STACK_MEMORY_API_KEY", value));
+                }
+                let mut front = NoQuestions { env: env(&vars) };
+                let answers = collect(
+                    &mut front,
+                    Some("owner@example.com"),
+                    Some(Choice::None),
+                    Some(enabled),
+                    Some(Provider::OpenAi),
+                    &saved,
+                    false,
+                )
+                .unwrap();
+                assert!(answers.model_key.is_none());
+                assert_eq!(
+                    answers.memory_key.unwrap().expose(),
+                    scoped.unwrap_or("placeholder-rotated")
+                );
+                assert!(!answers.memory_key_saved);
+                assert_eq!(answers.memory, enabled);
+            }
+        }
     }
 
     #[test]

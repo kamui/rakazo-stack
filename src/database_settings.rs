@@ -857,7 +857,7 @@ mod tests {
         fn model_key(
             &mut self,
             _: Provider,
-            _: &'static str,
+            _: crate::answers::KeyRole,
             _: bool,
             _: bool,
         ) -> Result<Option<PastedKey>, InputError> {

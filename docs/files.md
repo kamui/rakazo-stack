@@ -155,7 +155,7 @@ The source of truth for every secret: setup writes `.env` from it on every run, 
 | `RAKAZO_STACK_MEMORY_PROVIDER` | Pick any of the four providers for an independent key, `same` to share a configured chat key, or `none` to disable memory. Takes precedence over `RAKAZO_STACK_MEMORY` |
 | `RAKAZO_STACK_MEMORY_API_KEY` | The key for an independently selected memory provider |
 | `RAKAZO_STACK_MODEL_PROVIDER` | Previous combined choice. A scoped choice takes precedence for its role. `openrouter`, `openai`, `gemini`, `anthropic` or `none`. Add `-memory-only` to any provider to reserve the key for Hindsight |
-| `RAKAZO_STACK_OPENROUTER_API_KEY`, `RAKAZO_STACK_OPENAI_API_KEY`, `RAKAZO_STACK_GEMINI_API_KEY`, `RAKAZO_STACK_ANTHROPIC_API_KEY` | The Model provider's key. Only the chosen provider's variable is read |
+| `RAKAZO_STACK_OPENROUTER_API_KEY`, `RAKAZO_STACK_OPENAI_API_KEY`, `RAKAZO_STACK_GEMINI_API_KEY`, `RAKAZO_STACK_ANTHROPIC_API_KEY` | Compatibility inputs. A memory-only choice reserves its provider’s variable for Hindsight. After migration it can rotate that key while Hindsight alone uses the provider. Role-specific key inputs take precedence |
 | `RAKAZO_STACK_COMPOSIO_API_KEY` | The Composio project API key |
 | `RAKAZO_STACK_MEMORY` | `on` or `off` |
 | `RAKAZO_STACK_ACCESS` | `localhost`, `tailscale` or `bring-your-own` |
