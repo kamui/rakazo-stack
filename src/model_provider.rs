@@ -117,7 +117,7 @@ impl Provider {
 #[serde(into = "String", try_from = "String")]
 pub enum Choice {
     Shared(Provider),
-    OpenAiMemoryOnly,
+    MemoryOnly(Provider),
     None,
 }
 
@@ -133,41 +133,39 @@ impl Choice {
         if text == "none" {
             return Some(Self::None);
         }
-        if text == "openai-memory-only" {
-            return Some(Self::OpenAiMemoryOnly);
-        }
-        Provider::ALL
+        let memory_only = text.strip_suffix("-memory-only");
+        let provider = Provider::ALL
             .into_iter()
-            .find(|provider| provider.id() == text)
-            .map(Self::Shared)
-    }
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Shared(provider) => provider.id(),
-            Self::OpenAiMemoryOnly => "openai-memory-only",
-            Self::None => "none",
-        }
+            .find(|provider| provider.id() == memory_only.unwrap_or(&text))?;
+        Some(if memory_only.is_some() {
+            Self::MemoryOnly(provider)
+        } else {
+            Self::Shared(provider)
+        })
     }
 
     pub fn chat_provider(self) -> Option<Provider> {
         match self {
             Self::Shared(provider) => Some(provider),
-            Self::OpenAiMemoryOnly | Self::None => None,
+            Self::MemoryOnly(_) | Self::None => None,
         }
     }
 
     pub fn memory_provider(self) -> Option<Provider> {
         match self {
-            Self::OpenAiMemoryOnly => Some(Provider::OpenAi),
-            _ => self.chat_provider(),
+            Self::Shared(provider) | Self::MemoryOnly(provider) => Some(provider),
+            Self::None => None,
         }
     }
 }
 
 impl From<Choice> for String {
     fn from(choice: Choice) -> Self {
-        choice.id().to_string()
+        match choice {
+            Choice::Shared(provider) => provider.id().to_string(),
+            Choice::MemoryOnly(provider) => format!("{}-memory-only", provider.id()),
+            Choice::None => "none".to_string(),
+        }
     }
 }
 
@@ -264,7 +262,7 @@ pub fn is_model_id(model: &str) -> bool {
 pub fn key_item(chosen: Choice) -> Option<String> {
     match chosen {
         Choice::None => Some(NO_KEY_ITEM.to_string()),
-        Choice::OpenAiMemoryOnly => Some("For chat, connect your ChatGPT subscription or another provider in Rakazo under Settings → Models if you haven't already.".to_string()),
+        Choice::MemoryOnly(_) => Some("For chat, connect your ChatGPT subscription or another provider in Rakazo under Settings → Models if you haven't already.".to_string()),
         Choice::Shared(provider) if provider.is_per_user() => Some(format!(
             "Chat on your {} key is the Owner's alone: everyone else connects their own provider in Rakazo, under Settings → Models.",
             provider.name()
@@ -750,6 +748,9 @@ mod tests {
             "openrouter",
             "openai",
             "openai-memory-only",
+            "openrouter-memory-only",
+            "anthropic-memory-only",
+            "gemini-memory-only",
             "gemini",
             "anthropic",
             "none",
@@ -761,6 +762,8 @@ mod tests {
         }
         assert_eq!(Choice::parse(" OpenRouter "), Some(Choice::default()));
         assert_eq!(Choice::parse("mistral"), None);
+        assert_eq!(Choice::parse("none-memory-only"), None);
+        assert_eq!(Choice::parse("openai-memory-only-memory-only"), None);
         assert!(serde_json::from_str::<Choice>("\"mistral\"").is_err());
     }
 
@@ -775,7 +778,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_blank_key_or_a_per_user_provider_adds_a_key_item() {
+    fn key_items_explain_who_connects_chat() {
+        for provider in Provider::ALL {
+            assert!(
+                key_item(Choice::MemoryOnly(provider))
+                    .unwrap()
+                    .contains("Settings → Models")
+            );
+        }
         assert!(key_item(Choice::None).unwrap().contains("Connect a model"));
         for provider in [Provider::OpenAi, Provider::Gemini] {
             let item = key_item(Choice::Shared(provider)).unwrap();

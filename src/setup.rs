@@ -196,7 +196,7 @@ impl Setup<'_> {
         if let Some((Provider::Gemini, _)) = model {
             runlog::say(model_provider::GEMINI_BILLING);
         }
-        let zdr_item = match model {
+        let zdr_item = match chat_key {
             Some((provider @ Provider::OpenRouter, key)) => model_provider::ensure_zdr(
                 || model_provider::probe_zdr(&agent, provider.api_base(), key),
                 front.as_mut(),
