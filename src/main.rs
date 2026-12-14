@@ -15,6 +15,7 @@ mod http;
 mod instance;
 mod interrupt;
 mod lemonade;
+mod lemonade_proxy;
 mod lemond;
 mod logs;
 mod memory;
@@ -94,6 +95,8 @@ enum Command {
     },
     /// Write one file of logs, with secrets replaced, to attach to a bug report.
     Logs,
+    /// Open a temporary localhost proxy to Lemonade's management interface.
+    Lemonade,
     /// Remove the Instance, its data and the program. Backups stay.
     Uninstall {
         /// The Instance's name, rakazo-stack, in place of typing it: asks nothing.
@@ -113,6 +116,7 @@ impl Command {
             Self::Backup { .. } => "backup",
             Self::Restore { .. } => "restore",
             Self::Logs => "logs",
+            Self::Lemonade => "lemonade",
             Self::Uninstall { .. } => "uninstall",
         }
     }
@@ -122,7 +126,7 @@ impl Command {
             Self::Setup { .. } => Some(preflight::Command::Setup),
             Self::Update { .. } => Some(preflight::Command::Update),
             Self::Restore { .. } => Some(preflight::Command::Restore),
-            Self::Backup { .. } | Self::Logs | Self::Uninstall { .. } => None,
+            Self::Backup { .. } | Self::Logs | Self::Lemonade | Self::Uninstall { .. } => None,
         }
     }
 }
@@ -177,6 +181,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+
+    if let Command::Lemonade = command {
+        if first_setup {
+            eprintln!("Stop: there is no Instance here. Run `rakazo-stack setup` first.");
+            return ExitCode::FAILURE;
+        }
+        return match lemonade_proxy::run(platform, folder.path()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("Stop: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     if let Command::Update { yes, .. } = &command
         && handed_over.is_none()

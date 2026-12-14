@@ -174,6 +174,10 @@ These work because setup writes the Compose settings to `~/rakazo-stack/.env`. C
 - **Mac:** voice runs outside Docker, as a background item of your account, so `docker compose down` doesn't stop it. The first time setup installs it, macOS 13 and later shows a "Background Items Added" notice. It's listed as `lemond` in **System Settings → General → Login Items & Extensions**, under **Background App Activity** (**Allow in the Background** on older macOS), not under Open at Login. If you turn it off there, voice stops working, and setup's Checklist says so.
 - **Windows and Mac:** the Instance runs only while you're signed in and Docker Desktop is running. Turn on **Start Docker Desktop when you sign in to your computer** in Docker Desktop's settings, or the Instance stays down after a restart until you open Docker Desktop.
 
+### Managing Lemonade
+
+Run `rakazo-stack lemonade` and open the URL it prints in a browser on the same computer. If Lemonade asks for a key, use `LEMONADE_API_KEY` from `~/rakazo-stack/secrets.env`. Keep the command running while you manage models. Press Ctrl+C in that terminal to close the temporary proxy.
+
 ### Logs for a bug report
 
 Each run of `setup`, `update`, `backup`, `restore` and `uninstall` keeps a run log in `~/rakazo-stack/logs/`: what it printed, and each command it ran with its result, every line with its time in UTC. When something goes wrong, run:

@@ -72,6 +72,7 @@ fn a_held_lock_stops_a_second_command() {
         &["setup"][..],
         &["update"],
         &["backup"],
+        &["lemonade"],
         &["restore", "backup.tar.age"],
     ] {
         let out = rakazo_stack(home.path(), command);
@@ -116,6 +117,97 @@ fn instance(home: &Path) -> std::path::PathBuf {
     )
     .unwrap();
     folder
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn lemonade_proxies_browser_connections_until_ctrl_c() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+
+    struct Proxy(std::process::Child);
+    impl Drop for Proxy {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let missing = rakazo_stack(home.path(), &["lemonade"]);
+    assert!(!missing.status.success());
+    assert!(stderr(&missing).contains("no Instance here"));
+    let folder = instance(home.path());
+    fs::write(
+        folder.join("secrets.env"),
+        format!("LEMONADE_API_KEY={SECRET}\n"),
+    )
+    .unwrap();
+    let docker = home
+        .path()
+        .join(if on_wsl() { "docker.exe" } else { "docker" });
+    fs::write(
+        &docker,
+        r#"#!/bin/sh
+test -f settings.json || exit 1
+if [ "$1" = "--context" ]; then shift 2; fi
+case "$*" in
+"compose exec -T lemonade-relay busybox wget "*"http://lemonade:13305/live") exit 0 ;;
+"compose exec -T lemonade-relay busybox nc lemonade 13305") exec cat ;;
+*) exit 1 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut proxy = Proxy(
+        Command::new(env!("CARGO_BIN_EXE_rakazo-stack"))
+            .arg("lemonade")
+            .env("HOME", home.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", home.path().display()))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let child = &mut proxy.0;
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let url = lines.next().unwrap().unwrap();
+    let address: SocketAddr = url
+        .strip_prefix("Open http://")
+        .unwrap()
+        .strip_suffix("/ in your browser.")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(address.ip(), std::net::Ipv4Addr::LOCALHOST);
+    let hint = lines.next().unwrap().unwrap();
+    assert!(hint.contains("LEMONADE_API_KEY from ~/rakazo-stack/secrets.env"));
+    assert!(!hint.contains(SECRET));
+    assert!(lines.next().unwrap().unwrap().contains("Ctrl+C"));
+
+    let mut sockets = Vec::new();
+    for message in [b"first\0connection".as_slice(), b"second connection"] {
+        let mut socket = TcpStream::connect(address).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket.write_all(message).unwrap();
+        let mut reply = vec![0; message.len()];
+        socket.read_exact(&mut reply).unwrap();
+        assert_eq!(reply, message);
+        sockets.push(socket);
+    }
+    rustix::process::kill_process(
+        rustix::process::Pid::from_child(child),
+        rustix::process::Signal::INT,
+    )
+    .unwrap();
+    assert!(child.wait().unwrap().success());
+    for mut socket in sockets {
+        assert_eq!(socket.read(&mut [0]).unwrap(), 0);
+    }
+    assert!(TcpStream::connect(address).is_err());
 }
 
 /// A `docker` that answers as the CLI does while Docker is stopped.
