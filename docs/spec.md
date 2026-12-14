@@ -635,7 +635,9 @@ Sources: ([#16](https://github.com/kamui/rakazo-stack/issues/16), [#17](https://
 
 ### Local management interface
 
-`rakazo-stack lemonade` takes the Instance lock and prints a browser URL on `127.0.0.1` with an available port. On Linux and Windows the proxy forwards TCP connections through the running `lemonade-relay` container to `lemonade:13305`. On macOS it connects to the Instance's native `lemond` on port 13315. Lemonade handles authentication. If prompted, the Self-hoster enters `LEMONADE_API_KEY` from `~/rakazo-stack/secrets.env`. Ctrl+C closes the listener and its connections while Lemonade keeps running ([#144](https://github.com/kamui/rakazo-stack/issues/144)).
+`rakazo-stack lemonade` takes the Instance lock and prints a browser URL on `127.0.0.1` with an available port. On Linux and Windows the proxy forwards TCP connections through the running `lemonade-relay` container to `lemonade:13305`. Lemonade handles authentication. If prompted, the Self-hoster enters `LEMONADE_API_KEY` from `~/rakazo-stack/secrets.env`. Ctrl+C closes the temporary listeners and their connections while Lemonade keeps running ([#144](https://github.com/kamui/rakazo-stack/issues/144)).
+
+The macOS embeddable archive omits the browser app. On first use for a recorded version, the command verifies the matching official Darwin package against GitHub's SHA-256, expands it with `pkgutil`, and caches its web assets in `lemonade/versions/<tag>/management-ui`. A loopback listener serves the app and sets its browser API endpoint to a second temporary loopback port, which forwards to the Instance's existing native `lemond` on port 13315. Voice and loaded models continue running ([#144](https://github.com/kamui/rakazo-stack/issues/144#issuecomment-7717578302)).
 
 ### The Lemonade relay
 

@@ -16,6 +16,7 @@ mod instance;
 mod interrupt;
 mod lemonade;
 mod lemonade_proxy;
+mod lemonade_ui;
 mod lemond;
 mod logs;
 mod memory;

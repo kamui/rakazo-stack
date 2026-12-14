@@ -26,7 +26,7 @@ pub fn stable_tags(releases_json: &str) -> Result<Vec<String>, serde_json::Error
     Ok(tags.into_iter().map(|(_, tag)| tag).collect())
 }
 
-fn is_release_tag(tag: &str) -> bool {
+pub fn is_release_tag(tag: &str) -> bool {
     tag.strip_prefix('v').is_some_and(|rest| {
         let parts: Vec<&str> = rest.split('.').collect();
         parts.len() == 3
@@ -88,6 +88,13 @@ fn releases_url(repo: &str) -> String {
 /// The newest releases as GitHub lists them, assets included.
 pub fn fetch_releases(agent: &ureq::Agent, repo: &str) -> Result<Vec<u8>, HttpError> {
     api_bytes(agent, &releases_url(repo))
+}
+
+pub fn fetch_release(agent: &ureq::Agent, repo: &str, tag: &str) -> Result<Vec<u8>, HttpError> {
+    api_bytes(
+        agent,
+        &format!("https://api.github.com/repos/{repo}/releases/tags/{tag}"),
+    )
 }
 
 pub fn fetch_stable_tags(agent: &ureq::Agent, repo: &str) -> Result<Vec<String>, HttpError> {

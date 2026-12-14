@@ -16,6 +16,7 @@ use crate::checklist::Checklist;
 use crate::github;
 use crate::lemonade::{LEMONADE_REPO, LemonadeRelease};
 use crate::runlog::{self, Logged};
+use crate::settings::Settings;
 use crate::voice;
 
 /// A loopback port of the stack's own, so it can't collide with an upstream Lemonade on
@@ -101,11 +102,8 @@ pub fn choose_tarball(
         let name = tarball_name(&tag);
         let digest = releases
             .iter()
-            .filter(|release| release.tag_name == tag)
-            .flat_map(|release| &release.assets)
-            .find(|asset| asset.name == name)
-            .and_then(|asset| asset.digest.clone())
-            .filter(|digest| is_sha256(digest));
+            .find_map(|release| asset_digest(release, &tag, &name))
+            .map(str::to_owned);
         match digest {
             Some(digest) => {
                 return Ok(TarballResolution {
@@ -129,6 +127,73 @@ fn is_sha256(digest: &str) -> bool {
     digest
         .strip_prefix("sha256:")
         .is_some_and(|hex| hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+pub fn management_assets(folder: &Path) -> Result<PathBuf, String> {
+    let settings = fs::read_to_string(folder.join("settings.json")).map_err(|e| e.to_string())?;
+    let release = Settings::parse(&settings)
+        .map_err(|e| e.to_string())?
+        .lemonade_release()
+        .ok_or("the Instance has no recorded Lemonade version.")?;
+    let tag = &release.tag;
+    if !github::is_release_tag(tag) {
+        return Err("the Instance has an invalid Lemonade version.".into());
+    }
+    let version = folder.join("lemonade/versions").join(tag);
+    let cache = version.join("management-ui");
+    for assets in [version.join("resources/web-app"), cache.clone()] {
+        if assets.join("index.html").is_file() {
+            return Ok(assets);
+        }
+    }
+    let agent = crate::http::agent();
+    let name = format!("Lemonade-{}-Darwin.pkg", &tag[1..]);
+    let metadata = github::fetch_release(&agent, LEMONADE_REPO, tag).map_err(|e| e.to_string())?;
+    let metadata: Release = serde_json::from_slice(&metadata).map_err(|e| e.to_string())?;
+    let digest = asset_digest(&metadata, tag, &name).ok_or_else(|| {
+        format!("Lemonade {tag} has no verified macOS package for the management interface.")
+    })?;
+    println!("Downloading Lemonade {tag}'s management interface for macOS…");
+    let url = format!("https://github.com/{LEMONADE_REPO}/releases/download/{tag}/{name}");
+    let bytes = download(&agent, &url)?;
+    verify(&bytes, digest)?;
+    let work = tempfile::tempdir_in(&version).map_err(|e| e.to_string())?;
+    let package = work.path().join("Lemonade.pkg");
+    fs::write(&package, bytes).map_err(|e| e.to_string())?;
+    let expanded = work.path().join("expanded");
+    if !Command::new("/usr/sbin/pkgutil")
+        .arg("--expand-full")
+        .arg(package)
+        .arg(&expanded)
+        .output()
+        .map_err(|e| e.to_string())?
+        .status
+        .success()
+    {
+        return Err(format!("couldn't expand Lemonade {tag}'s macOS package."));
+    }
+    let assets = expanded
+        .join(name.replace(".pkg", "-Resources.pkg"))
+        .join("Payload/Library/Application Support/Lemonade/resources/web-app");
+    if !assets.join("index.html").is_file() {
+        return Err(format!(
+            "Lemonade {tag}'s macOS package is missing its browser app."
+        ));
+    }
+    fs::rename(assets, &cache).map_err(|e| e.to_string())?;
+    Ok(cache)
+}
+
+fn asset_digest<'a>(release: &'a Release, tag: &str, name: &str) -> Option<&'a str> {
+    if release.tag_name != tag {
+        return None;
+    }
+    release
+        .assets
+        .iter()
+        .find(|asset| asset.name == name)
+        .and_then(|asset| asset.digest.as_deref())
+        .filter(|digest| is_sha256(digest))
 }
 
 /// Resolves the release on a first run (spec §4).
@@ -778,6 +843,46 @@ mod tests {
     }
 
     const DIGEST: &str = "sha256:d0a78d095bd6a4c2403993cf5b65d97acc1b311b72663818609062860a38d8cf";
+
+    #[test]
+    fn management_assets_follow_the_recorded_version() {
+        let folder = tempfile::tempdir().unwrap();
+        let version = folder.path().join("lemonade/versions/v2026.48.3");
+        let cache = version.join("management-ui");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("index.html"), "browser app").unwrap();
+        let mut settings = Settings::new(&crate::resolve::RakazoRelease {
+            tag: "v0.16.0".into(),
+            app_digest: "sha256:a".into(),
+            computer_digest: "sha256:c".into(),
+        });
+        let mut release = LemonadeRelease {
+            tag: "v2026.48.3".into(),
+            digest: DIGEST.into(),
+        };
+        settings.record_lemonade(&release);
+        let write = |settings: &Settings| {
+            fs::write(
+                folder.path().join("settings.json"),
+                serde_json::to_vec(settings).unwrap(),
+            )
+            .unwrap()
+        };
+        write(&settings);
+        assert_eq!(management_assets(folder.path()).unwrap(), cache);
+        let bundled = version.join("resources/web-app");
+        fs::create_dir_all(&bundled).unwrap();
+        fs::write(bundled.join("index.html"), "bundled app").unwrap();
+        assert_eq!(management_assets(folder.path()).unwrap(), bundled);
+        release.tag = "../other".into();
+        settings.record_lemonade(&release);
+        write(&settings);
+        assert!(
+            management_assets(folder.path())
+                .unwrap_err()
+                .contains("invalid Lemonade version")
+        );
+    }
 
     #[test]
     fn picks_the_newest_stable_release_with_a_macos_tarball() {

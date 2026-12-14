@@ -6,7 +6,10 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use crate::{docker::Docker, interrupt::Interrupt, lemond, overrides, platform::Platform};
+use crate::{
+    docker::Docker, interrupt::Interrupt, lemonade_ui::BrowserUi, lemond, overrides,
+    platform::Platform,
+};
 
 const MAX_CONNECTIONS: usize = 32;
 
@@ -24,7 +27,7 @@ impl Drop for Connection {
 }
 
 pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
-    let mut forward = if platform == Platform::MacOs {
+    let (mut forward, assets) = if platform == Platform::MacOs {
         if lemond::port_holder(&overrides::compose_project()) != lemond::PortHolder::Lemond {
             return Err(io::Error::other(
                 "the Instance's lemond isn't running on its stack port.",
@@ -32,7 +35,8 @@ pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
         }
         let mut forward = Command::new("/usr/bin/nc");
         forward.args(["127.0.0.1", &lemond::PORT.to_string()]);
-        forward
+        let assets = lemond::management_assets(folder).map_err(io::Error::other)?;
+        (forward, Some(assets))
     } else {
         let docker =
             Docker::find(platform).ok_or_else(|| io::Error::other("no Docker CLI was found."))?;
@@ -60,12 +64,19 @@ pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
         }
         let mut forward = exec();
         forward.args(["nc", "lemonade", "13305"]);
-        forward
+        (forward, None)
     };
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
     let interrupt = Interrupt::catch()?;
-    println!("Open http://{}/ in your browser.", listener.local_addr()?);
+    let api = listener.local_addr()?;
+    let ui = assets
+        .map(|assets| BrowserUi::start(assets, api))
+        .transpose()?;
+    println!(
+        "Open http://{}/ in your browser.",
+        ui.as_ref().map_or(api, |ui| ui.address)
+    );
     println!("If prompted, use LEMONADE_API_KEY from ~/rakazo-stack/secrets.env.");
     println!("Press Ctrl+C to stop the temporary proxy.");
 
