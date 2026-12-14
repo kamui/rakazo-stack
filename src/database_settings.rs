@@ -60,13 +60,14 @@ pub fn note_model_change(settings: &mut Settings, chosen: Choice, new_key: bool)
         settings
             .filled_by_setup
             .retain(|setting| *setting != DatabaseSetting::ModelConnection);
-        if was.0.is_some_and(Provider::is_per_user) && !settings.model_providers_left.contains(&was)
+        if was.chat_provider().is_some_and(Provider::is_per_user)
+            && !settings.model_providers_left.contains(&was)
         {
             settings.model_providers_left.push(was);
         }
     }
     settings.model_providers_left.retain(|left| *left != chosen);
-    settings.model_connection_due = if !chosen.0.is_some_and(Provider::is_per_user) {
+    settings.model_connection_due = if !chosen.chat_provider().is_some_and(Provider::is_per_user) {
         None
     } else if previous.is_some() {
         Some(Due::NewProvider)
@@ -568,7 +569,7 @@ pub fn old_connections(
     checklist: &mut Checklist,
 ) {
     left.retain(|choice| {
-        let Some(provider) = choice.0 else {
+        let Some(provider) = choice.chat_provider() else {
             return false;
         };
         let name = provider.name();
@@ -576,7 +577,7 @@ pub fn old_connections(
             Ok(None) => false,
             Ok(Some(_)) => {
                 // A per-user provider's new connection takes over as the main model.
-                let why = if chosen.0.is_some_and(Provider::is_per_user) {
+                let why = if chosen.chat_provider().is_some_and(Provider::is_per_user) {
                     ""
                 } else {
                     ", because until then it stays the Owner's default"
@@ -2074,14 +2075,18 @@ mod tests {
             app_digest: "sha256:aaa".into(),
             computer_digest: "sha256:ccc".into(),
         });
-        settings.model_provider = provider.map(|p| Choice(Some(p)));
+        settings.model_provider = provider.map(Choice::Shared);
         settings
     }
 
     /// What setup does on each run: note the change, then record the new choice.
     fn choose(settings: &mut Settings, provider: Option<Provider>, new_key: bool) {
-        note_model_change(settings, Choice(provider), new_key);
-        settings.model_provider = Some(Choice(provider));
+        note_model_change(
+            settings,
+            provider.map_or(Choice::None, Choice::Shared),
+            new_key,
+        );
+        settings.model_provider = Some(provider.map_or(Choice::None, Choice::Shared));
     }
 
     #[test]
@@ -2109,8 +2114,8 @@ mod tests {
 
     #[test]
     fn providers_the_instance_left_are_remembered_until_chosen_again() {
-        let openai = Choice(Some(Provider::OpenAi));
-        let gemini = Choice(Some(Provider::Gemini));
+        let openai = Choice::Shared(Provider::OpenAi);
+        let gemini = Choice::Shared(Provider::Gemini);
         let mut settings = settings_on(Some(Provider::OpenRouter));
         choose(&mut settings, Some(Provider::OpenAi), true);
         assert!(settings.model_providers_left.is_empty());
@@ -2124,7 +2129,7 @@ mod tests {
 
     #[test]
     fn switching_away_lists_the_old_connection_until_it_is_removed() {
-        let openai = Choice(Some(Provider::OpenAi));
+        let openai = Choice::Shared(Provider::OpenAi);
         let check = |rakazo: &FakeRakazo, chosen, left: &mut Vec<Choice>| {
             let mut checklist = Checklist::default();
             old_connections(rakazo, EMAIL, chosen, left, &mut checklist);
@@ -2133,12 +2138,12 @@ mod tests {
         let rakazo = with_owner();
         rakazo.connections.borrow_mut().push(Provider::OpenAi);
         let mut left = vec![openai];
-        let items = check(&rakazo, Choice(Some(Provider::OpenRouter)), &mut left);
+        let items = check(&rakazo, Choice::Shared(Provider::OpenRouter), &mut left);
         assert_eq!(
             items[0],
             "You switched away from OpenAI: remove the old connection in Settings → Models, because until then it stays the Owner's default."
         );
-        let items = check(&rakazo, Choice(Some(Provider::Gemini)), &mut left);
+        let items = check(&rakazo, Choice::Shared(Provider::Gemini), &mut left);
         assert_eq!(
             items[0],
             "You switched away from OpenAI: remove the old connection in Settings → Models."
@@ -2146,7 +2151,7 @@ mod tests {
         assert_eq!(left, [openai]);
 
         rakazo.connections.borrow_mut().clear();
-        let items = check(&rakazo, Choice(None), &mut left);
+        let items = check(&rakazo, Choice::None, &mut left);
         assert_eq!(items.len(), 1, "only the standing item: {items:?}");
         assert!(left.is_empty());
     }

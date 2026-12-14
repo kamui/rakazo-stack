@@ -94,7 +94,7 @@ Every field:
 | `schema` | `1` | The file's format. |
 | `program_version` | for example `"0.1.0"` | The rakazo-stack version that last wrote the file. |
 | `owner_email` | an email address | The Owner account in Rakazo. |
-| `model_provider` | `"openrouter"`, `"openai"`, `"gemini"`, `"anthropic"` or `"none"` | Your answer to the Model provider question. Kept even while the key is blank. |
+| `model_provider` | `"openrouter"`, `"openai"`, `"openai-memory-only"`, `"gemini"`, `"anthropic"` or `"none"` | Your answer to the Model provider question. Kept even while the key is blank. |
 | `rakazo_model` | a model name | Optional: the model Rakazo's chat uses instead of the default. With OpenAI or Gemini it applies when setup connects the Owner's account to the provider; after that, change the model in Rakazo. |
 | `memory` | `"on"` or `"off"` | Your answer to the memory question. Memory runs only when it's `on` and a key is set. |
 | `memory_model` | a model name | Optional: the model memory uses instead of the default. |
@@ -148,7 +148,7 @@ The source of truth for every secret: setup writes `.env` from it on every run, 
 |---|---|
 | `RAKAZO_STACK_OWNER_EMAIL` | The Owner's email |
 | `RAKAZO_STACK_OWNER_PASSWORD` | The Owner's password, needed only when something in Rakazo has to be set up |
-| `RAKAZO_STACK_MODEL_PROVIDER` | `openrouter`, `openai`, `gemini`, `anthropic` or `none` |
+| `RAKAZO_STACK_MODEL_PROVIDER` | `openrouter`, `openai`, `openai-memory-only`, `gemini`, `anthropic` or `none` |
 | `RAKAZO_STACK_OPENROUTER_API_KEY`, `RAKAZO_STACK_OPENAI_API_KEY`, `RAKAZO_STACK_GEMINI_API_KEY`, `RAKAZO_STACK_ANTHROPIC_API_KEY` | The Model provider's key. Only the chosen provider's variable is read |
 | `RAKAZO_STACK_COMPOSIO_API_KEY` | The Composio project API key |
 | `RAKAZO_STACK_MEMORY` | `on` or `off` |

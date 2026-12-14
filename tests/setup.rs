@@ -2034,7 +2034,14 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
         let mut env = vec![
             ("RAKAZO_STACK_OWNER_EMAIL", OWNER_EMAIL),
             ("RAKAZO_STACK_MODEL_PROVIDER", provider),
-            ("RAKAZO_STACK_MEMORY", "off"),
+            (
+                "RAKAZO_STACK_MEMORY",
+                if provider == "openai-memory-only" {
+                    "on"
+                } else {
+                    "off"
+                },
+            ),
         ];
         if password {
             env.push(("RAKAZO_STACK_OWNER_PASSWORD", OWNER_PASSWORD));
@@ -2167,6 +2174,35 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
     let items = run("openrouter", false);
     assert_eq!(switched(&items), Vec::<String>::new());
     assert!(settings()["model_providers_left"].is_null());
+
+    save_key("OPENAI_API_KEY", OPENAI_KEY);
+    let items = run("openai-memory-only", true);
+    assert!(
+        items
+            .iter()
+            .any(|item| item.contains("ChatGPT subscription"))
+    );
+    assert_eq!(connections(), "");
+    assert!(settings()["model_connection_due"].is_null());
+    assert_eq!(
+        instance.service_env("hindsight", "HINDSIGHT_API_LLM_PROVIDER"),
+        "openai"
+    );
+    assert!(instance.service_env("hindsight", "HINDSIGHT_API_LLM_API_KEY") == OPENAI_KEY);
+    for service in ["api", "worker"] {
+        let isolated = instance.compose(&[
+            "exec",
+            "-T",
+            service,
+            "sh",
+            "-c",
+            r#"test -z "$OPENAI_API_KEY" && test -z "$HINDSIGHT_API_LLM_API_KEY""#,
+        ]);
+        assert!(
+            isolated.status.success(),
+            "check key isolation in {service}"
+        );
+    }
 }
 
 const BACKUP_PASSPHRASE: &str = "placeholder-backup-passphrase";

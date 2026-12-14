@@ -132,33 +132,35 @@ impl Setup<'_> {
             recorded.as_ref(),
             secrets.get(AUTH_KEY_NAME),
         )?;
-        let model = answers.model_provider.0.zip(answers.model_key.as_ref());
+        let choice = answers.model_provider;
+        let model = choice.memory_provider().zip(answers.model_key.as_ref());
+        let chat_key = choice.chat_provider().zip(answers.model_key.as_ref());
         let recorded_provider = recorded.as_ref().and_then(|s| s.model_provider);
         let (rakazo_model, dropped_override) = keep_override(
             "Rakazo model",
             recorded.as_ref().and_then(|s| s.rakazo_model.clone()),
-            recorded_provider,
-            answers.model_provider,
+            recorded_provider.map(Choice::chat_provider),
+            choice.chat_provider(),
         );
         let (memory_model, dropped_memory_override) = keep_override(
             "memory model",
             recorded.as_ref().and_then(|s| s.memory_model.clone()),
-            recorded_provider,
-            answers.model_provider,
+            recorded_provider.map(Choice::memory_provider),
+            choice.memory_provider(),
         );
-        let chat = match model {
+        let chat = match chat_key {
             Some((provider, key)) => {
                 ChatModel::new(provider, key, rakazo_model.as_deref()).map_err(SetupError)?
             }
             None => None,
         };
-        let owner_model = match model {
+        let owner_model = match chat_key {
             Some((provider, key)) => {
                 OwnerModel::new(provider, key, rakazo_model.as_deref()).map_err(SetupError)?
             }
             None => None,
         };
-        let new_key = model
+        let new_key = chat_key
             .is_some_and(|(provider, key)| secrets.get(provider.key_name()) != Some(key.expose()));
         let hindsight_model = match model {
             Some((provider, key)) if answers.memory == Some(Memory::On) => Some(
@@ -451,7 +453,8 @@ impl Setup<'_> {
         if let Some(item) = zdr_item {
             checklist.add(item);
         }
-        if let Some(item) = model_provider::key_item(model.map(|(provider, _)| provider)) {
+        let keyed_choice = model.map_or(Choice::None, |_| choice);
+        if let Some(item) = model_provider::key_item(keyed_choice) {
             checklist.add(item);
         }
         self.folder
@@ -727,15 +730,15 @@ pub fn write_stack_files(
 fn keep_override(
     label: &str,
     model: Option<String>,
-    recorded_provider: Option<Choice>,
-    chosen: Choice,
+    recorded_provider: Option<Option<Provider>>,
+    chosen: Option<Provider>,
 ) -> (Option<String>, Option<String>) {
     let Some(model) = model else {
         return (None, None);
     };
     match recorded_provider {
         Some(previous) if previous != chosen => {
-            let was = previous.0.map_or("none", Provider::name);
+            let was = previous.map_or("none", Provider::name);
             (
                 None,
                 Some(format!(
@@ -1018,13 +1021,13 @@ mod tests {
 
     #[test]
     fn a_new_provider_drops_the_model_overrides() {
-        let openrouter = Choice(Some(Provider::OpenRouter));
+        let openrouter = Some(Provider::OpenRouter);
         let model = || Some("z-ai/glm-5.3-flash".to_string());
 
         let same = keep_override("Rakazo model", model(), Some(openrouter), openrouter);
         assert_eq!(same, (model(), None));
 
-        let anthropic = Choice(Some(Provider::Anthropic));
+        let anthropic = Some(Provider::Anthropic);
         let (kept, note) = keep_override("memory model", model(), Some(openrouter), anthropic);
         assert_eq!(kept, None);
         let note = note.unwrap();
@@ -1035,7 +1038,7 @@ mod tests {
         );
 
         assert_eq!(
-            keep_override("Rakazo model", None, None, Choice(None)),
+            keep_override("Rakazo model", None, None, None),
             (None, None)
         );
     }
