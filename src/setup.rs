@@ -30,7 +30,7 @@ use crate::resolve::{
     Resolution, ResolveError,
 };
 use crate::runlog::{self, Logged};
-use crate::secrets::{self, HINDSIGHT_TENANT_KEY, LEMONADE_API_KEY, Secrets};
+use crate::secrets::{self, HINDSIGHT_TENANT_KEY, LEMONADE_API_KEY, PastedKey, Secrets};
 use crate::settings::Settings;
 use crate::tailscale::{self, Joined};
 use crate::voice;
@@ -124,6 +124,7 @@ impl Setup<'_> {
             recorded.as_ref().and_then(|s| s.owner_email.as_deref()),
             recorded.as_ref().and_then(|s| s.model_provider),
             recorded.as_ref().and_then(|s| s.memory),
+            recorded.as_ref().and_then(|s| s.memory_provider),
             &secrets,
             recorded.is_none(),
         )?;
@@ -133,8 +134,12 @@ impl Setup<'_> {
             secrets.get(AUTH_KEY_NAME),
         )?;
         let choice = answers.model_provider;
-        let model = choice.memory_provider().zip(answers.model_key.as_ref());
         let chat_key = choice.chat_provider().zip(answers.model_key.as_ref());
+        let memory_provider = answers.memory_provider.or(choice.chat_provider());
+        let model = match answers.memory_provider {
+            Some(provider) => answers.memory_key.as_ref().map(|key| (provider, key)),
+            None => chat_key,
+        };
         let recorded_provider = recorded.as_ref().and_then(|s| s.model_provider);
         let (rakazo_model, dropped_override) = keep_override(
             "Rakazo model",
@@ -145,8 +150,11 @@ impl Setup<'_> {
         let (memory_model, dropped_memory_override) = keep_override(
             "memory model",
             recorded.as_ref().and_then(|s| s.memory_model.clone()),
-            recorded_provider.map(Choice::memory_provider),
-            choice.memory_provider(),
+            recorded.as_ref().map(|s| {
+                s.memory_provider
+                    .or(recorded_provider.and_then(Choice::memory_provider))
+            }),
+            memory_provider,
         );
         let chat = match chat_key {
             Some((provider, key)) => {
@@ -163,19 +171,29 @@ impl Setup<'_> {
         let new_key = chat_key
             .is_some_and(|(provider, key)| secrets.get(provider.key_name()) != Some(key.expose()));
         let hindsight_model = match model {
-            Some((provider, key)) if answers.memory == Some(Memory::On) => Some(
+            Some((provider, key)) if answers.memory == Memory::On => Some(
                 HindsightModel::new(provider, key, memory_model.as_deref()).map_err(SetupError)?,
             ),
             _ => None,
         };
-        let key_warning = match model {
-            Some((provider, key)) => {
-                let saved = secrets.get(provider.key_name()) == Some(key.expose());
-                let check = model_provider::check_key(&agent, provider.api_base(), provider, key);
-                model_provider::require_key(provider.name(), provider.key_name(), check, saved)
-                    .map_err(SetupError)?
+        let check_provider = |(provider, key): (Provider, &PastedKey), input_slot, saved| {
+            let check = model_provider::check_key(&agent, provider.api_base(), provider, key);
+            model_provider::require_key(provider.name(), input_slot, check, saved)
+                .map_err(SetupError)
+        };
+        let chat_warning = chat_key
+            .map(|pair| check_provider(pair, "CHAT_API_KEY", !new_key))
+            .transpose()?
+            .flatten();
+        let independent_key = answers.memory_provider.zip(answers.memory_key.as_ref());
+        let memory_warning = match independent_key {
+            Some(pair)
+                if Some(pair) != chat_key
+                    && (answers.memory == Memory::On || !answers.memory_key_saved) =>
+            {
+                check_provider(pair, model_provider::MEMORY_KEY, answers.memory_key_saved)?
             }
-            None => None,
+            _ => None,
         };
         let composio_warning = match &answers.composio_key {
             Some(key) => {
@@ -190,10 +208,17 @@ impl Setup<'_> {
         for note in dropped_override.iter().chain(&dropped_memory_override) {
             runlog::say(note);
         }
-        for warning in [key_warning, composio_warning].into_iter().flatten() {
+        for warning in [chat_warning, memory_warning, composio_warning]
+            .into_iter()
+            .flatten()
+        {
             runlog::say(&warning);
         }
-        if let Some((Provider::Gemini, _)) = model {
+        if [chat_key, model]
+            .into_iter()
+            .flatten()
+            .any(|(p, _)| p == Provider::Gemini)
+        {
             runlog::say(model_provider::GEMINI_BILLING);
         }
         let zdr_item = match chat_key {
@@ -242,9 +267,8 @@ impl Setup<'_> {
             }
         };
         settings.memory_model.clone_from(&memory_model);
-        if let Some(memory) = answers.memory {
-            settings.memory = Some(memory);
-        }
+        settings.memory = Some(answers.memory);
+        settings.memory_provider = answers.memory_provider;
         let memory_ran_before = settings.components.hindsight.is_some();
         if let Some(hindsight) = &hindsight {
             settings.record_hindsight(hindsight);
@@ -255,7 +279,8 @@ impl Setup<'_> {
         if hindsight.is_some() {
             secrets.fill_missing_hindsight(secrets::random_hex);
         }
-        model_provider::save_key(&mut secrets, model);
+        model_provider::save_key(&mut secrets, chat_key, Provider::key_name);
+        model_provider::save_key(&mut secrets, independent_key, Provider::memory_key_name);
         secrets.set_pasted(composio::KEY_NAME, answers.composio_key.as_ref());
         if let Access::Tailscale {
             auth_key: Some(key),
@@ -453,7 +478,11 @@ impl Setup<'_> {
         if let Some(item) = zdr_item {
             checklist.add(item);
         }
-        let keyed_choice = model.map_or(Choice::None, |_| choice);
+        let keyed_choice = match (chat_key, model) {
+            (Some((provider, _)), _) => Choice::Shared(provider),
+            (None, Some((provider, _))) => Choice::MemoryOnly(provider),
+            _ => Choice::None,
+        };
         if let Some(item) = model_provider::key_item(keyed_choice) {
             checklist.add(item);
         }

@@ -10,7 +10,7 @@ use crate::database_settings::{DatabaseSetting, Due};
 use crate::holds::{Component, Holds};
 use crate::lemonade::LemonadeRelease;
 use crate::memory::Memory;
-use crate::model_provider::Choice;
+use crate::model_provider::{Choice, Provider};
 use crate::resolve::{HindsightRelease, RakazoRelease};
 
 pub const SCHEMA: u32 = 1;
@@ -24,6 +24,8 @@ pub struct Settings {
     pub owner_email: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_provider: Option<Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_provider: Option<Provider>,
     /// Overrides the program's default chat model (spec §8). Only the Self-hoster writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rakazo_model: Option<String>,
@@ -126,6 +128,7 @@ impl Settings {
             program_version: env!("CARGO_PKG_VERSION").to_string(),
             owner_email: None,
             model_provider: None,
+            memory_provider: None,
             rakazo_model: None,
             memory: None,
             memory_model: None,

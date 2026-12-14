@@ -54,7 +54,9 @@ impl Connect {
 /// before `settings.model_provider` changes. `new_key` is whether the key differs from the
 /// saved one.
 pub fn note_model_change(settings: &mut Settings, chosen: Choice, new_key: bool) {
-    let previous = settings.model_provider.filter(|was| *was != chosen);
+    let previous = settings
+        .model_provider
+        .filter(|was| was.chat_provider() != chosen.chat_provider());
     if let Some(was) = previous {
         // A connection to another provider is a different setting, never filled so far.
         settings
@@ -849,7 +851,13 @@ mod tests {
         fn model_provider(&mut self, _: Option<Choice>) -> Result<Choice, InputError> {
             panic!("asked for the Model provider")
         }
-        fn model_key(&mut self, _: Provider, _: bool) -> Result<Option<PastedKey>, InputError> {
+        fn model_key(
+            &mut self,
+            _: Provider,
+            _: &'static str,
+            _: bool,
+            _: bool,
+        ) -> Result<Option<PastedKey>, InputError> {
             panic!("asked for a key")
         }
         fn composio_key(&mut self, _: bool) -> Result<Option<PastedKey>, InputError> {
@@ -860,8 +868,10 @@ mod tests {
         }
         fn memory(
             &mut self,
-            _: Option<crate::memory::Memory>,
-        ) -> Result<crate::memory::Memory, InputError> {
+            _: crate::answers::MemoryConfig,
+            _: bool,
+            _: bool,
+        ) -> Result<crate::answers::MemoryConfig, InputError> {
             panic!("asked about memory")
         }
         fn add_back(&mut self, _: &str) -> bool {

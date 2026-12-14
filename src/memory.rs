@@ -44,13 +44,6 @@ impl Memory {
             _ => None,
         }
     }
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::On => "on",
-            Self::Off => "off",
-        }
-    }
 }
 
 /// Hindsight's LLM: the Model provider's key and the memory model (spec §8).

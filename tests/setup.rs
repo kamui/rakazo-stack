@@ -2222,6 +2222,33 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
             );
         }
     }
+
+    save_key("OPENROUTER_API_KEY", MODEL_KEY);
+    save_key(
+        "MEMORY_OPENROUTER_API_KEY",
+        "placeholder-independent-memory",
+    );
+    let mut env = vec![
+        ("RAKAZO_STACK_CHAT_PROVIDER", "openrouter"),
+        ("RAKAZO_STACK_MEMORY_PROVIDER", "openrouter"),
+    ];
+    env.extend(UNREACHABLE);
+    let out = instance.setup(&["--no-questions"], &env);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!text(&out).contains("placeholder-independent-memory"));
+    for service in ["api", "worker"] {
+        assert!(instance.service_env(service, "OPENROUTER_API_KEY") == MODEL_KEY);
+        assert!(
+            instance
+                .service_env(service, "HINDSIGHT_API_LLM_API_KEY")
+                .is_empty()
+        );
+    }
+    assert!(
+        instance.service_env("hindsight", "HINDSIGHT_API_LLM_API_KEY")
+            == "placeholder-independent-memory"
+    );
+    assert_eq!(settings()["memory_provider"], "openrouter");
 }
 
 const BACKUP_PASSPHRASE: &str = "placeholder-backup-passphrase";
