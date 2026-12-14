@@ -419,7 +419,7 @@ mod tests {
         for provider in Provider::ALL {
             let mut secrets = Secrets::default();
             secrets.fill_missing(|n| "ab".repeat(n));
-            model_provider::save_key(&mut secrets, Some((provider, &key)));
+            model_provider::save_key(&mut secrets, Some((provider, &key)), Provider::key_name);
             let text = render(&EnvInputs {
                 project: "rakazo-stack",
                 rakazo: &rakazo,

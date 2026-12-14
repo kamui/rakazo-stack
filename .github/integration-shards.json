@@ -20,7 +20,8 @@
     [
       "update_moves_rakazo_across_releases_behind_a_backup_and_honours_holds",
       "a_scripted_first_run_creates_the_owner_and_a_rerun_changes_nothing",
-      "openai_and_gemini_connect_the_owners_chat_through_models_connect"
+      "openai_and_gemini_connect_the_owners_chat_through_models_connect",
+      "independent_keys_at_one_provider_reach_the_selected_containers"
     ]
   ],
   "skipped": {

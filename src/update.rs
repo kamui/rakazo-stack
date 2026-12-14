@@ -311,10 +311,16 @@ fn running(settings: &Settings, secrets: &Secrets) -> Vec<Component> {
     if settings.components.lemonade.is_some() {
         running.push(Component::Lemonade);
     }
-    let key_saved = settings
-        .model_provider
-        .and_then(|choice| choice.memory_provider())
-        .is_some_and(|provider| secrets.get(provider.key_name()).is_some());
+    let key_slot = match settings.memory_provider {
+        Some(provider) => Some(provider.memory_key_name()),
+        None => settings
+            .model_provider
+            .and_then(|choice| choice.memory_provider())
+            .map(|p| p.key_name()),
+    };
+    let key_saved = key_slot
+        .and_then(|slot| secrets.get(slot))
+        .is_some_and(|key| !key.is_empty());
     if settings.components.hindsight.is_some()
         && key_saved
         && settings.memory.unwrap_or_default() == Memory::On
@@ -1665,6 +1671,12 @@ mod tests {
             settings.memory = Some(Memory::Off);
             assert!(!running(&settings, &secrets).contains(&Component::Hindsight));
         }
+        settings.model_provider = Some(Choice::None);
+        settings.memory_provider = Some(Provider::OpenAi);
+        settings.memory = Some(Memory::On);
+        assert!(!running(&settings, &secrets).contains(&Component::Hindsight));
+        secrets = Secrets::parse("MEMORY_OPENAI_API_KEY=placeholder-independent");
+        assert!(running(&settings, &secrets).contains(&Component::Hindsight));
     }
 
     #[test]

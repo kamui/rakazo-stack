@@ -94,9 +94,10 @@ Every field:
 | `schema` | `1` | The file's format. |
 | `program_version` | for example `"0.1.0"` | The rakazo-stack version that last wrote the file. |
 | `owner_email` | an email address | The Owner account in Rakazo. |
-| `model_provider` | `"openrouter"`, `"openai"`, `"gemini"`, `"anthropic"` or `"none"`. Each provider also accepts the `-memory-only` suffix | Your answer to the Model provider question. Kept even while the key is blank. |
+| `model_provider` | `"openrouter"`, `"openai"`, `"gemini"`, `"anthropic"` or `"none"`. Older files also accept the `-memory-only` suffix | Rakazo chat choice. Kept even while the key is blank. |
 | `rakazo_model` | a model name | Optional: the model Rakazo's chat uses instead of the default. With OpenAI or Gemini it applies when setup connects the Owner's account to the provider; after that, change the model in Rakazo. |
-| `memory` | `"on"` or `"off"` | Your answer to the memory question. Memory runs only when it's `on` and a key is set. |
+| `memory_provider` | `"openrouter"`, `"openai"`, `"anthropic"` or `"gemini"` | Hindsight uses its own key at this provider. Absent when sharing the chat key. |
+| `memory` | `"on"` or `"off"` | Whether Hindsight is enabled. Memory runs only when it's `on` and a key is set. |
 | `memory_model` | a model name | Optional: the model memory uses instead of the default. |
 | `filled_by_setup` | a list of `"owner"`, `"voice"`, `"memory"`, `"model_connection"` | What setup has set up in Rakazo's database: the Owner account, the Owner's voice, the first Space's memory, the Owner's OpenAI or Gemini connection. A later run uses it to tell "you removed it in Rakazo" from "never set". |
 | `model_connection_due` | `"new_key"` or `"new_provider"` | Present while the Owner's OpenAI or Gemini connection in Rakazo still has to take the saved key. |
@@ -134,7 +135,8 @@ The source of truth for every secret: setup writes `.env` from it on every run, 
 | `SCREEN_PROXY_SECRET`, `SANDBOX_SUPERVISOR_TOKEN` | Rakazo's bot computers and their screens |
 | `LEMONADE_API_KEY` | Lemonade, which only the relay talks to |
 | `HINDSIGHT_DB_PASSWORD`, `HINDSIGHT_API_TENANT_API_KEY` | Memory's database, and memory's key, which you paste into Rakazo to connect memory in another Space |
-| `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | The chosen Model provider's key. Only that provider's line is kept |
+| `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | The selected chat provider’s key |
+| `MEMORY_OPENROUTER_API_KEY`, `MEMORY_OPENAI_API_KEY`, `MEMORY_GEMINI_API_KEY` or `MEMORY_ANTHROPIC_API_KEY` | The independently selected Hindsight provider’s key |
 | `COMPOSIO_API_KEY` | The Composio key, when integrations are on |
 | `TS_AUTHKEY` | The Tailscale auth key, only until the device has joined |
 
@@ -148,8 +150,12 @@ The source of truth for every secret: setup writes `.env` from it on every run, 
 |---|---|
 | `RAKAZO_STACK_OWNER_EMAIL` | The Owner's email |
 | `RAKAZO_STACK_OWNER_PASSWORD` | The Owner's password, needed only when something in Rakazo has to be set up |
-| `RAKAZO_STACK_MODEL_PROVIDER` | `openrouter`, `openai`, `gemini`, `anthropic` or `none`. Add `-memory-only` to any provider to reserve the key for Hindsight |
-| `RAKAZO_STACK_OPENROUTER_API_KEY`, `RAKAZO_STACK_OPENAI_API_KEY`, `RAKAZO_STACK_GEMINI_API_KEY`, `RAKAZO_STACK_ANTHROPIC_API_KEY` | The Model provider's key. Only the chosen provider's variable is read |
+| `RAKAZO_STACK_CHAT_PROVIDER` | `openrouter`, `openai`, `anthropic`, `gemini` or `none` (configure chat in Rakazo) |
+| `RAKAZO_STACK_CHAT_API_KEY` | The selected chat provider’s API key. Takes precedence over its provider-specific variable |
+| `RAKAZO_STACK_MEMORY_PROVIDER` | Pick any of the four providers for an independent key, `same` to share a configured chat key, or `none` to disable memory. Takes precedence over `RAKAZO_STACK_MEMORY` |
+| `RAKAZO_STACK_MEMORY_API_KEY` | The key for an independently selected memory provider |
+| `RAKAZO_STACK_MODEL_PROVIDER` | Previous combined choice. A scoped choice takes precedence for its role. `openrouter`, `openai`, `gemini`, `anthropic` or `none`. Add `-memory-only` to any provider to reserve the key for Hindsight |
+| `RAKAZO_STACK_OPENROUTER_API_KEY`, `RAKAZO_STACK_OPENAI_API_KEY`, `RAKAZO_STACK_GEMINI_API_KEY`, `RAKAZO_STACK_ANTHROPIC_API_KEY` | Compatibility inputs. A memory-only choice reserves its provider’s variable for Hindsight. After migration it can rotate that key while Hindsight alone uses the provider. Role-specific key inputs take precedence |
 | `RAKAZO_STACK_COMPOSIO_API_KEY` | The Composio project API key |
 | `RAKAZO_STACK_MEMORY` | `on` or `off` |
 | `RAKAZO_STACK_ACCESS` | `localhost`, `tailscale` or `bring-your-own` |

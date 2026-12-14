@@ -10,6 +10,10 @@ use crate::secrets::{PastedKey, Secrets};
 
 pub const PROVIDER_VAR: &str = "RAKAZO_STACK_MODEL_PROVIDER";
 
+pub const CHAT_PROVIDER_VAR: &str = "RAKAZO_STACK_CHAT_PROVIDER";
+pub const MEMORY_PROVIDER_VAR: &str = "RAKAZO_STACK_MEMORY_PROVIDER";
+pub const MEMORY_KEY: &str = "MEMORY_API_KEY";
+
 pub const GEMINI_BILLING: &str =
     "A Gemini key must be billing-enabled: Google uses free-tier data to improve its products.";
 
@@ -18,7 +22,8 @@ const ZDR_OFF_ITEM: &str = "Turn on ZDR only in OpenRouter (openrouter.ai/worksp
 const ZDR_UNKNOWN_ITEM: &str = "Turn on ZDR only in OpenRouter (openrouter.ai/workspaces/default/guardrails): setup couldn't check whether it's on.";
 const NO_KEY_ITEM: &str = "No Model provider key: each person connects a provider in Settings → Models. Connect one as the Owner before creating a bot, because Rakazo's onboarding stops at \"Connect a model\".";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Provider {
     OpenRouter,
     OpenAi,
@@ -30,8 +35,8 @@ impl Provider {
     pub const ALL: [Self; 4] = [
         Self::OpenRouter,
         Self::OpenAi,
-        Self::Gemini,
         Self::Anthropic,
+        Self::Gemini,
     ];
 
     pub fn id(self) -> &'static str {
@@ -75,6 +80,15 @@ impl Provider {
             Self::OpenAi => "OPENAI_API_KEY",
             Self::Gemini => "GEMINI_API_KEY",
             Self::Anthropic => "ANTHROPIC_API_KEY",
+        }
+    }
+
+    pub fn memory_key_name(self) -> &'static str {
+        match self {
+            Self::OpenRouter => "MEMORY_OPENROUTER_API_KEY",
+            Self::OpenAi => "MEMORY_OPENAI_API_KEY",
+            Self::Gemini => "MEMORY_GEMINI_API_KEY",
+            Self::Anthropic => "MEMORY_ANTHROPIC_API_KEY",
         }
     }
 
@@ -177,11 +191,15 @@ impl TryFrom<String> for Choice {
     }
 }
 
-/// `secrets.env` holds the key of the chosen provider only.
-pub fn save_key(secrets: &mut Secrets, chosen: Option<(Provider, &PastedKey)>) {
+/// Each role keeps at most one provider key in `secrets.env`.
+pub fn save_key(
+    secrets: &mut Secrets,
+    chosen: Option<(Provider, &PastedKey)>,
+    slot: fn(Provider) -> &'static str,
+) {
     for provider in Provider::ALL {
         let key = chosen.and_then(|(chosen, key)| (chosen == provider).then_some(key));
-        secrets.set_pasted(provider.key_name(), key);
+        secrets.set_pasted(slot(provider), key);
     }
 }
 
@@ -770,10 +788,14 @@ mod tests {
     #[test]
     fn only_the_chosen_providers_key_is_kept() {
         let mut secrets = Secrets::parse("ENCRYPTION_KEY=keepme\nOPENROUTER_API_KEY=old\n");
-        save_key(&mut secrets, Some((Provider::Anthropic, &key())));
+        save_key(
+            &mut secrets,
+            Some((Provider::Anthropic, &key())),
+            Provider::key_name,
+        );
         assert_eq!(secrets.get("OPENROUTER_API_KEY"), None);
         assert_eq!(secrets.get("ANTHROPIC_API_KEY"), Some(KEY));
-        save_key(&mut secrets, None);
+        save_key(&mut secrets, None, Provider::key_name);
         assert_eq!(secrets, Secrets::parse("ENCRYPTION_KEY=keepme\n"));
     }
 
