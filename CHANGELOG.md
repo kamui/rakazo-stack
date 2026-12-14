@@ -4,8 +4,12 @@ Notable changes to rakazo-stack. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0-rc.3] - 2026-12-14
+
 ### Added
 
+- Setup now asks you to choose a Model provider separately for Rakazo chat and Hindsight memory. You can share one API key, use different keys at the same provider, or choose different providers. For a chat subscription, choose **Configure in Rakazo** and give Hindsight its own API key. ([#136](https://github.com/kamui/rakazo-stack/pull/136), [#138](https://github.com/kamui/rakazo-stack/pull/138), [#140](https://github.com/kamui/rakazo-stack/pull/140))
+- Scripted setup accepts separate chat and memory providers and keys. Existing scripts can keep using `RAKAZO_STACK_MODEL_PROVIDER`. ([#140](https://github.com/kamui/rakazo-stack/pull/140))
 - `rakazo-stack uninstall` removes an Instance and what setup put on the computer. ([#123](https://github.com/kamui/rakazo-stack/pull/123))
 - Every command writes a run log, and `rakazo-stack logs` shows it. ([#122](https://github.com/kamui/rakazo-stack/pull/122))
 - Setup's memory checks count the Owner's account copy of memory. ([#127](https://github.com/kamui/rakazo-stack/pull/127))
@@ -53,6 +57,7 @@ Notable changes to rakazo-stack. The format follows [Keep a Changelog](https://k
 - Ctrl-C at the password prompt restores the terminal. ([#90](https://github.com/kamui/rakazo-stack/pull/90))
 - Shell variables stay out of Compose, and a stale model override is gone. ([#93](https://github.com/kamui/rakazo-stack/pull/93))
 
-[Unreleased]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.2...HEAD
+[Unreleased]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.3...HEAD
+[0.1.0-rc.3]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.2...v0.1.0-rc.3
 [0.1.0-rc.2]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.1...v0.1.0-rc.2
 [0.1.0-rc.1]: https://github.com/kamui/rakazo-stack/releases/tag/v0.1.0-rc.1
