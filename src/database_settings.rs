@@ -848,7 +848,10 @@ mod tests {
         fn password_for_fill_in(&mut self, _: PasswordUse) -> Result<Option<Password>, InputError> {
             panic!("asked for the password")
         }
-        fn model_provider(&mut self, _: Option<Choice>) -> Result<Choice, InputError> {
+        fn model_provider(
+            &mut self,
+            _: Option<Choice>,
+        ) -> Result<crate::answers::ChatChoice, InputError> {
             panic!("asked for the Model provider")
         }
         fn model_key(

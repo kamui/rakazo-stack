@@ -2222,13 +2222,20 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
             );
         }
     }
+}
 
-    save_key("OPENROUTER_API_KEY", MODEL_KEY);
-    save_key(
-        "MEMORY_OPENROUTER_API_KEY",
-        "placeholder-independent-memory",
-    );
+#[test]
+#[ignore = "needs Docker and runs a scoped Instance with Hindsight"]
+fn independent_keys_at_one_provider_reach_the_selected_containers() {
+    let instance = TestInstance::new();
+    let folder = instance.folder();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("secrets.env"), format!(
+        "OPENROUTER_API_KEY={MODEL_KEY}\nMEMORY_OPENROUTER_API_KEY=placeholder-independent-memory\n"
+    )).unwrap();
     let mut env = vec![
+        ("RAKAZO_STACK_OWNER_EMAIL", OWNER_EMAIL),
+        ("RAKAZO_STACK_OWNER_PASSWORD", OWNER_PASSWORD),
         ("RAKAZO_STACK_CHAT_PROVIDER", "openrouter"),
         ("RAKAZO_STACK_MEMORY_PROVIDER", "openrouter"),
     ];
@@ -2248,7 +2255,9 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
         instance.service_env("hindsight", "HINDSIGHT_API_LLM_API_KEY")
             == "placeholder-independent-memory"
     );
-    assert_eq!(settings()["memory_provider"], "openrouter");
+    let settings: serde_json::Value =
+        serde_json::from_slice(&fs::read(folder.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["memory_provider"], "openrouter");
 }
 
 const BACKUP_PASSPHRASE: &str = "placeholder-backup-passphrase";

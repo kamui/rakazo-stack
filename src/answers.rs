@@ -177,11 +177,17 @@ pub struct Answers {
     pub owner_password: Option<Password>,
     pub model_provider: Choice,
     pub model_key: Option<PastedKey>,
+    pub chat_key_saved: bool,
     pub memory_provider: Option<Provider>,
     pub memory_key: Option<PastedKey>,
     pub memory_key_saved: bool,
     pub composio_key: Option<PastedKey>,
     pub memory: Memory,
+}
+
+pub struct ChatChoice {
+    provider: Option<Provider>,
+    combined: Option<Choice>,
 }
 
 #[derive(Clone, Copy)]
@@ -191,6 +197,16 @@ pub struct MemoryConfig {
 }
 
 impl MemoryConfig {
+    fn default_choice(self, chat_key: bool, fresh: bool) -> MemoryChoice {
+        match (self.enabled, self.independent) {
+            (Memory::Off, _) => MemoryChoice::Disabled,
+            (_, Some(provider)) => MemoryChoice::Independent(provider),
+            _ if chat_key => MemoryChoice::Same,
+            _ if fresh => MemoryChoice::Independent(Provider::OpenRouter),
+            _ => MemoryChoice::Disabled,
+        }
+    }
+
     fn select(self, choice: MemoryChoice) -> Self {
         match choice {
             MemoryChoice::Disabled => Self {
@@ -223,7 +239,7 @@ pub trait FrontEnd {
     fn password_now(&mut self, first_run: bool) -> Result<Option<Password>, InputError>;
     /// The password when a database-only setting will be filled in and none was given.
     fn password_for_fill_in(&mut self, used: PasswordUse) -> Result<Option<Password>, InputError>;
-    fn model_provider(&mut self, recorded: Option<Choice>) -> Result<Choice, InputError>;
+    fn model_provider(&mut self, recorded: Option<Choice>) -> Result<ChatChoice, InputError>;
     /// A new key for `provider`; `None` keeps the saved one, if there is one.
     fn model_key(
         &mut self,
@@ -272,31 +288,53 @@ pub fn collect(
         return Err(InputError::MissingPassword);
     }
     let chosen = front.model_provider(recorded_provider)?;
-    let chat = chosen.chat_provider();
-    let legacy_memory = match chosen {
-        Choice::MemoryOnly(provider) => Some(provider),
+    let chat = chosen.provider;
+    let legacy_memory = match chosen.combined {
+        Some(Choice::MemoryOnly(provider)) => Some(provider),
+        Some(Choice::Shared(provider)) if Some(provider) != chat => Some(provider),
         _ => None,
     };
     let old_memory_only = match recorded_provider {
         Some(Choice::MemoryOnly(provider)) => Some(provider),
         _ => None,
     };
-    let model_key = match chat {
+    let (model_key, chat_key_saved) = match chat {
         Some(provider) => {
-            let saved = (old_memory_only != chat)
-                .then(|| secrets.get(provider.key_name()))
-                .flatten();
-            pasted_key(saved, provider.key_name(), |saved| {
+            let share = chosen.combined == Some(Choice::Shared(provider));
+            let slot = if share
+                && recorded_provider.and_then(Choice::chat_provider).is_none()
+                && recorded_independent == chat
+                && secrets.get(provider.key_name()).is_none()
+            {
+                provider.memory_key_name()
+            } else {
+                provider.key_name()
+            };
+            let saved = secrets
+                .get(slot)
+                .filter(|_| share || old_memory_only != chat);
+            let key = pasted_key(saved, slot, |saved| {
                 front.model_key(provider, "CHAT_API_KEY", true, saved)
-            })?
+            })?;
+            let unchanged = key.as_ref().is_some_and(|key| Some(key.expose()) == saved);
+            (key, unchanged)
         }
-        None => None,
+        None => (None, false),
     };
-    let independent = legacy_memory.or(recorded_independent).or(old_memory_only);
+    let independent = if chosen.combined.is_some() {
+        legacy_memory
+    } else {
+        recorded_independent.or(old_memory_only)
+    };
+    let enabled = if chosen.combined == Some(Choice::None) {
+        Memory::Off
+    } else {
+        recorded_memory.unwrap_or_default()
+    };
     let config = front.memory(
         MemoryConfig {
             independent,
-            enabled: recorded_memory.unwrap_or_default(),
+            enabled,
         },
         model_key.is_some(),
         recorded_provider.is_none(),
@@ -316,7 +354,13 @@ pub fn collect(
                 if memory == Memory::Off && legacy_memory.is_none() {
                     return Ok(None);
                 }
-                front.model_key(provider, MEMORY_KEY, legacy_memory == Some(provider), saved)
+                front.model_key(
+                    provider,
+                    MEMORY_KEY,
+                    legacy_memory == Some(provider)
+                        || (chosen.combined.is_none() && old_memory_only == Some(provider)),
+                    saved,
+                )
             })?;
             let unchanged = key.as_ref().is_some_and(|key| Some(key.expose()) == saved);
             (key, unchanged)
@@ -333,6 +377,7 @@ pub fn collect(
         owner_password,
         model_provider: chat.map_or(Choice::None, Choice::Shared),
         model_key,
+        chat_key_saved,
         memory_provider,
         memory_key,
         memory_key_saved,
@@ -393,16 +438,21 @@ impl<F: Fn(&str) -> Option<String>> FrontEnd for NoQuestions<F> {
         Ok(None)
     }
 
-    fn model_provider(&mut self, recorded: Option<Choice>) -> Result<Choice, InputError> {
-        if let Some(text) = self.var(CHAT_PROVIDER_VAR) {
-            return Choice::parse(&text)
+    fn model_provider(&mut self, recorded: Option<Choice>) -> Result<ChatChoice, InputError> {
+        let combined = self
+            .var(PROVIDER_VAR)
+            .map(|text| Choice::parse(&text).ok_or(InputError::UnknownProvider))
+            .transpose()?;
+        let provider = match self.var(CHAT_PROVIDER_VAR) {
+            Some(text) => Choice::parse(&text)
                 .filter(|choice| !matches!(choice, Choice::MemoryOnly(_)))
-                .ok_or(InputError::UnknownProvider);
-        }
-        match self.var(PROVIDER_VAR) {
-            Some(text) => Choice::parse(&text).ok_or(InputError::UnknownProvider),
-            None => Ok(recorded.unwrap_or_default()),
-        }
+                .ok_or(InputError::UnknownProvider)?,
+            None => combined.or(recorded).unwrap_or_default(),
+        };
+        Ok(ChatChoice {
+            provider: provider.chat_provider(),
+            combined,
+        })
     }
 
     fn model_key(
@@ -428,7 +478,7 @@ impl<F: Fn(&str) -> Option<String>> FrontEnd for NoQuestions<F> {
         &mut self,
         config: MemoryConfig,
         chat_key: bool,
-        _: bool,
+        fresh: bool,
     ) -> Result<MemoryConfig, InputError> {
         if let Some(text) = self.var(MEMORY_PROVIDER_VAR) {
             return match text.trim().to_ascii_lowercase().as_str() {
@@ -446,19 +496,12 @@ impl<F: Fn(&str) -> Option<String>> FrontEnd for NoQuestions<F> {
             Some(text) => Memory::parse(&text).ok_or(InputError::UnknownMemory)?,
             None => config.enabled,
         };
-        let mut independent = config.independent;
-        if self.var(CHAT_PROVIDER_VAR).is_none()
-            && let Some(text) = self.var(PROVIDER_VAR)
-        {
-            independent = match Choice::parse(&text) {
-                Some(Choice::MemoryOnly(provider)) => Some(provider),
-                _ => None,
-            };
+        let config = MemoryConfig { enabled, ..config };
+        if fresh && self.var(PROVIDER_VAR).is_none() {
+            Ok(config.select(config.default_choice(chat_key, fresh)))
+        } else {
+            Ok(config)
         }
-        Ok(MemoryConfig {
-            independent,
-            enabled,
-        })
     }
 
     fn check_zdr_again(&mut self) -> bool {
@@ -682,7 +725,7 @@ impl<P: Prompt> FrontEnd for Wizard<P> {
         password.map(Some)
     }
 
-    fn model_provider(&mut self, recorded: Option<Choice>) -> Result<Choice, InputError> {
+    fn model_provider(&mut self, recorded: Option<Choice>) -> Result<ChatChoice, InputError> {
         let default = recorded.unwrap_or_default().chat_provider();
         let mut options: Vec<_> = Provider::ALL
             .into_iter()
@@ -692,7 +735,10 @@ impl<P: Prompt> FrontEnd for Wizard<P> {
         let chosen = self
             .select_provider("Rakazo — Chat", &options, default)?
             .unwrap_or(default);
-        Ok(chosen.map_or(Choice::None, Choice::Shared))
+        Ok(ChatChoice {
+            provider: chosen,
+            combined: None,
+        })
     }
 
     fn model_key(
@@ -730,18 +776,9 @@ impl<P: Prompt> FrontEnd for Wizard<P> {
         }
         options.extend(Provider::ALL.map(|p| (MemoryChoice::Independent(p), p.name())));
         options.push((MemoryChoice::Disabled, "Disable memory"));
-        let default = match (config.enabled, config.independent) {
-            (Memory::Off, _) => MemoryChoice::Disabled,
-            (_, Some(provider)) => MemoryChoice::Independent(provider),
-            _ if chat_key => MemoryChoice::Same,
-            _ if fresh => MemoryChoice::Independent(Provider::OpenRouter),
-            _ => MemoryChoice::Disabled,
-        };
+        let default = config.default_choice(chat_key, fresh);
         let answer = self.select_provider("Hindsight — Memory", &options, default)?;
-        Ok(match answer {
-            None if !fresh => config,
-            _ => config.select(answer.unwrap_or(default)),
-        })
+        Ok(config.select(answer.unwrap_or(default)))
     }
 
     fn check_zdr_again(&mut self) -> bool {
@@ -1429,6 +1466,90 @@ mod tests {
             collect_with(&[(MEMORY_VAR, "bogus")]).unwrap_err(),
             InputError::UnknownMemory
         );
+    }
+
+    #[test]
+    fn a_scoped_chat_selection_keeps_the_legacy_memory_inputs() {
+        let mut front = NoQuestions {
+            env: env(&[
+                (CHAT_PROVIDER_VAR, "openrouter"),
+                ("RAKAZO_STACK_CHAT_API_KEY", "placeholder-chat"),
+                (PROVIDER_VAR, "openai-memory-only"),
+                ("RAKAZO_STACK_OPENAI_API_KEY", "placeholder-memory"),
+            ]),
+        };
+        let answers = collect_owner(&mut front, Some("owner@example.com"), false).unwrap();
+        assert_eq!(answers.model_key.unwrap().expose(), "placeholder-chat");
+        assert_eq!(answers.memory_provider, Some(Provider::OpenAi));
+        assert_eq!(answers.memory_key.unwrap().expose(), "placeholder-memory");
+    }
+
+    #[test]
+    fn a_legacy_explicit_switch_to_sharing_keeps_the_memory_key_before_and_after_migration() {
+        for (recorded, independent, secrets) in [
+            (
+                Choice::MemoryOnly(Provider::OpenAi),
+                None,
+                "OPENAI_API_KEY=placeholder-saved",
+            ),
+            (
+                Choice::None,
+                Some(Provider::OpenAi),
+                "MEMORY_OPENAI_API_KEY=placeholder-saved",
+            ),
+        ] {
+            let mut front = NoQuestions {
+                env: env(&[(PROVIDER_VAR, "openai")]),
+            };
+            let answers = collect(
+                &mut front,
+                Some("owner@example.com"),
+                Some(recorded),
+                Some(Memory::On),
+                independent,
+                &Secrets::parse(secrets),
+                false,
+            )
+            .unwrap();
+            assert_eq!(answers.model_key.unwrap().expose(), "placeholder-saved");
+            assert!(answers.chat_key_saved);
+            assert_eq!(answers.memory_provider, None);
+            assert_eq!(answers.memory, Memory::On);
+        }
+    }
+
+    #[test]
+    fn a_scripted_first_run_without_chat_defaults_to_openrouter_for_memory() {
+        let mut front = NoQuestions {
+            env: env(&[
+                (CHAT_PROVIDER_VAR, "none"),
+                ("RAKAZO_STACK_MEMORY_API_KEY", "placeholder-memory"),
+            ]),
+        };
+        let answers = collect_owner(&mut front, Some("owner@example.com"), false).unwrap();
+        assert_eq!(answers.memory_provider, Some(Provider::OpenRouter));
+        assert_eq!(answers.memory_key.unwrap().expose(), "placeholder-memory");
+    }
+
+    #[test]
+    fn enter_on_disable_memory_matches_its_number_when_chat_is_removed() {
+        for answer in ["", "5"] {
+            let mut front = Wizard {
+                prompt: Scripted::new(&["", "5", answer, ""]),
+            };
+            let answers = collect(
+                &mut front,
+                Some("owner@example.com"),
+                Some(anthropic()),
+                Some(Memory::On),
+                None,
+                &Secrets::parse(SAVED),
+                false,
+            )
+            .unwrap();
+            assert!(front.prompt.asked[2].ends_with("Choose a provider [5]: "));
+            assert_eq!(answers.memory, Memory::Off);
+        }
     }
 
     #[test]

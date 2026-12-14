@@ -182,7 +182,7 @@ impl Setup<'_> {
                 .map_err(SetupError)
         };
         let chat_warning = chat_key
-            .map(|pair| check_provider(pair, "CHAT_API_KEY", !new_key))
+            .map(|pair| check_provider(pair, "CHAT_API_KEY", answers.chat_key_saved))
             .transpose()?
             .flatten();
         let independent_key = answers.memory_provider.zip(answers.memory_key.as_ref());
