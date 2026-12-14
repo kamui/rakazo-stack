@@ -40,6 +40,8 @@ pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
         if !exec()
             .args([
                 "wget",
+                "-Y",
+                "off",
                 "-q",
                 "-T",
                 "5",
