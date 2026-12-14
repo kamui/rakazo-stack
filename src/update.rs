@@ -1657,11 +1657,14 @@ mod tests {
                 Component::Tailscale
             ]
         );
-        settings.model_provider = Some(Choice::OpenAiMemoryOnly);
-        secrets = Secrets::parse("OPENAI_API_KEY=placeholder\n");
-        assert!(running(&settings, &secrets).contains(&Component::Hindsight));
-        settings.memory = Some(Memory::Off);
-        assert!(!running(&settings, &secrets).contains(&Component::Hindsight));
+        for provider in Provider::ALL {
+            settings.model_provider = Some(Choice::MemoryOnly(provider));
+            secrets = Secrets::parse(&format!("{}=placeholder\n", provider.key_name()));
+            settings.memory = Some(Memory::On);
+            assert!(running(&settings, &secrets).contains(&Component::Hindsight));
+            settings.memory = Some(Memory::Off);
+            assert!(!running(&settings, &secrets).contains(&Component::Hindsight));
+        }
     }
 
     #[test]

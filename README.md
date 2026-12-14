@@ -37,8 +37,8 @@ Integrations through [Composio](https://composio.dev) are optional. Setup asks f
 - **A Model provider account.** Bring your own: setup asks which one and checks your key.
   - **OpenRouter** (recommended): one key runs chat and memory for everyone on your Instance. Setup picks GLM Flash (`~z-ai/glm-flash-latest`). In our test it cost about $3.70–5 a month for one active user sending 30 messages a day, chat and memory together. Turn on **ZDR only** in your OpenRouter privacy settings so providers don't keep your messages; setup checks it for you.
   - **OpenAI** or **Gemini**: one key runs chat and memory, but only your Owner account gets chat. Everyone else connects their own provider in Rakazo's settings. Gemini needs a key with billing turned on.
-  - **ChatGPT subscription for chat, OpenAI API key for memory**: choose `openai-memory-only` and enter the API key during setup. Connect your subscription in Rakazo under **Settings → Models**.
   - **Anthropic**: like OpenRouter, one key runs chat and memory for everyone on your Instance.
+  - **Separate chat and memory credentials**. Choose `openrouter-memory-only`, `openai-memory-only`, `gemini-memory-only` or `anthropic-memory-only` for Hindsight. Each person connects chat separately in Rakazo under **Settings → Models**, for example with a ChatGPT subscription.
   - Leave the key blank and nothing is set up: memory stays off, and each person connects a provider in Rakazo's settings.
 - **Optional:** a Composio project API key, and a Tailscale account with an auth key that isn't ephemeral.
 - **Hardware:** at least 4 processor threads, 16 GB of RAM and 35 GB of free disk space where Docker keeps its data. 8 threads and 50 GB of free disk space are recommended. If your computer has less, setup warns you and carries on.

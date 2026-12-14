@@ -92,7 +92,7 @@ impl fmt::Display for InputError {
             Self::PasswordsDiffer => f.write_str("the two Owner passwords don't match."),
             Self::UnknownProvider => write!(
                 f,
-                "the Model provider is openrouter, openai, openai-memory-only, gemini, anthropic or none (set {PROVIDER_VAR} with {NO_QUESTIONS_OPTION})."
+                "the Model provider is openrouter, openai, gemini, anthropic or none. Add -memory-only to a provider for Hindsight alone (set {PROVIDER_VAR} with {NO_QUESTIONS_OPTION})."
             ),
             Self::InvalidKey(service) => write!(
                 f,
@@ -524,8 +524,8 @@ impl<P: Prompt> FrontEnd for Wizard<P> {
     fn model_provider(&mut self, recorded: Option<Choice>) -> Result<Choice, InputError> {
         let default = recorded.unwrap_or_default();
         let question = format!(
-            "Model provider (openrouter, openai, openai-memory-only, gemini, anthropic or none) [{}]: ",
-            default.id()
+            "Model provider (openrouter, openai, gemini, anthropic or none)\nAdd -memory-only for Hindsight alone, e.g. openrouter-memory-only. [{}]: ",
+            String::from(default)
         );
         let answer = self.prompt.line(&question).ok_or(InputError::NoAnswer)?;
         match answer.trim() {
@@ -958,7 +958,7 @@ mod tests {
             wizard.prompt.asked,
             [
                 "Owner email [owner@example.com]: ",
-                "Model provider (openrouter, openai, openai-memory-only, gemini, anthropic or none) [openrouter]: ",
+                "Model provider (openrouter, openai, gemini, anthropic or none)\nAdd -memory-only for Hindsight alone, e.g. openrouter-memory-only. [openrouter]: ",
                 "OpenRouter API key (blank for none): ",
                 "Composio project API key (blank for none): ",
             ]
@@ -1079,26 +1079,45 @@ mod tests {
     }
 
     #[test]
-    fn memory_only_openai_uses_the_saved_key_and_leaves_chat_to_rakazo() {
-        let mut wizard = Wizard {
-            prompt: Scripted::new(&["", "openai-memory-only", "", "", ""]),
-        };
-        let answers = collect(
-            &mut wizard,
-            Some("owner@example.com"),
-            None,
-            None,
-            &Secrets::parse("OPENAI_API_KEY=placeholder-saved\n"),
-            false,
-        )
-        .unwrap();
-        assert_eq!(answers.model_provider.chat_provider(), None);
-        assert_eq!(
-            answers.model_provider.memory_provider(),
-            Some(Provider::OpenAi)
-        );
-        assert_eq!(answers.model_key.unwrap().expose(), "placeholder-saved");
-        assert_eq!(answers.memory, Some(Memory::On));
+    fn memory_only_uses_the_providers_key_and_leaves_chat_to_rakazo() {
+        for (provider, word) in [
+            (Provider::OpenRouter, "openrouter-memory-only"),
+            (Provider::OpenAi, "openai-memory-only"),
+            (Provider::Gemini, "gemini-memory-only"),
+            (Provider::Anthropic, "anthropic-memory-only"),
+        ] {
+            let saved = format!("{}=placeholder-saved\n", provider.key_name());
+            let mut wizard = Wizard {
+                prompt: Scripted::new(&["", word, "", "", ""]),
+            };
+            let answers = collect(
+                &mut wizard,
+                Some("owner@example.com"),
+                Some(Choice::Shared(provider)),
+                None,
+                &Secrets::parse(&saved),
+                false,
+            )
+            .unwrap();
+            assert_eq!(answers.model_provider.chat_provider(), None);
+            assert_eq!(answers.model_provider.memory_provider(), Some(provider));
+            assert_eq!(answers.model_key.unwrap().expose(), "placeholder-saved");
+            assert_eq!(answers.memory, Some(Memory::On));
+
+            let var = format!("RAKAZO_STACK_{}", provider.key_name());
+            let vars = [(PROVIDER_VAR, word), (var.as_str(), "placeholder-new")];
+            let mut scripted = NoQuestions { env: env(&vars) };
+            let choice = Choice::MemoryOnly(provider);
+            assert_eq!(
+                model(&mut scripted, None, ""),
+                Ok((choice, Some("placeholder-new".into())))
+            );
+            let mut rerun = NoQuestions { env: env(&[]) };
+            assert_eq!(
+                model(&mut rerun, Some(choice), &saved),
+                Ok((choice, Some("placeholder-saved".into())))
+            );
+        }
     }
 
     #[test]

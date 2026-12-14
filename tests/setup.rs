@@ -2036,7 +2036,7 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
             ("RAKAZO_STACK_MODEL_PROVIDER", provider),
             (
                 "RAKAZO_STACK_MEMORY",
-                if provider == "openai-memory-only" {
+                if provider.ends_with("-memory-only") {
                     "on"
                 } else {
                     "off"
@@ -2152,6 +2152,19 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
         ["You switched away from OpenAI: remove the old connection in Settings → Models."]
     );
 
+    let saved_connections =
+        r#"SELECT id || ' ' || "secretId" FROM user_model_credentials ORDER BY id"#;
+    let credentials_before = instance.sql(saved_connections);
+    let model_before = main_model();
+    let items = run("gemini-memory-only", true);
+    assert!(
+        items
+            .iter()
+            .any(|item| item.contains("ChatGPT subscription"))
+    );
+    assert_eq!(instance.sql(saved_connections), credentials_before);
+    assert_eq!(main_model(), model_before);
+
     save_key("OPENROUTER_API_KEY", MODEL_KEY);
     let items = run("openrouter", false);
     assert_eq!(
@@ -2175,33 +2188,39 @@ fn openai_and_gemini_connect_the_owners_chat_through_models_connect() {
     assert_eq!(switched(&items), Vec::<String>::new());
     assert!(settings()["model_providers_left"].is_null());
 
-    save_key("OPENAI_API_KEY", OPENAI_KEY);
-    let items = run("openai-memory-only", true);
-    assert!(
-        items
-            .iter()
-            .any(|item| item.contains("ChatGPT subscription"))
-    );
-    assert_eq!(connections(), "");
-    assert!(settings()["model_connection_due"].is_null());
-    assert_eq!(
-        instance.service_env("hindsight", "HINDSIGHT_API_LLM_PROVIDER"),
-        "openai"
-    );
-    assert!(instance.service_env("hindsight", "HINDSIGHT_API_LLM_API_KEY") == OPENAI_KEY);
-    for service in ["api", "worker"] {
-        let isolated = instance.compose(&[
-            "exec",
-            "-T",
-            service,
-            "sh",
-            "-c",
-            r#"test -z "$OPENAI_API_KEY" && test -z "$HINDSIGHT_API_LLM_API_KEY""#,
-        ]);
-        assert!(
-            isolated.status.success(),
-            "check key isolation in {service}"
+    for (provider, key) in [
+        ("openrouter", MODEL_KEY),
+        ("anthropic", MODEL_KEY),
+        ("gemini", GEMINI_KEY),
+        ("openai", OPENAI_KEY),
+    ] {
+        if provider != "openrouter" {
+            save_key(&format!("{}_API_KEY", provider.to_ascii_uppercase()), key);
+        }
+        let items = run(&format!("{provider}-memory-only"), true);
+        assert!(items.iter().any(|item| item.contains("For chat, connect")));
+        assert!(!items.iter().any(|item| item.contains("ZDR only")));
+        assert_eq!(connections(), "");
+        assert!(settings()["model_connection_due"].is_null());
+        assert_eq!(
+            instance.service_env("hindsight", "HINDSIGHT_API_LLM_PROVIDER"),
+            provider
         );
+        assert!(instance.service_env("hindsight", "HINDSIGHT_API_LLM_API_KEY") == key);
+        for service in ["api", "worker"] {
+            let isolated = instance.compose(&[
+                "exec",
+                "-T",
+                service,
+                "sh",
+                "-c",
+                r#"test -z "$OPENAI_API_KEY$GEMINI_API_KEY$ANTHROPIC_API_KEY$OPENROUTER_API_KEY$HINDSIGHT_API_LLM_API_KEY""#,
+            ]);
+            assert!(
+                isolated.status.success(),
+                "check {provider} key isolation in {service}"
+            );
+        }
     }
 }
 

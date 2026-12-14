@@ -479,12 +479,12 @@ mod tests {
         let mut secrets = Secrets::default();
         secrets.fill_missing(|n| "ab".repeat(n));
         secrets.fill_missing_hindsight(|n| "cd".repeat(n));
-        let memory = || MemoryEnv {
+        let memory = |provider| MemoryEnv {
             release: &hindsight,
-            model: crate::memory::HindsightModel::new(Provider::OpenAi, &key, None).unwrap(),
+            model: crate::memory::HindsightModel::new(provider, &key, None).unwrap(),
             secrets: &secrets,
         };
-        let render_with = |tailscale| {
+        let render_with = |provider, tailscale| {
             render(&EnvInputs {
                 project: "rakazo-stack",
                 rakazo: &release(),
@@ -494,28 +494,32 @@ mod tests {
                 chat: None,
                 addresses: &Access::Localhost.addresses(None, 5173),
                 tailscale,
-                memory: Some(memory()),
+                memory: Some(memory(provider)),
             })
         };
-        let text = render_with(None);
-        assert_lines(
-            &text,
-            &[
-                "COMPOSE_PROFILES=hindsight",
-                "HINDSIGHT_IMAGE_TAG=1.3.0@sha256:hhh",
-                "HINDSIGHT_API_LLM_PROVIDER=openai",
-                "HINDSIGHT_API_LLM_API_KEY=placeholder-key",
-            ],
+        for provider in Provider::ALL {
+            let text = render_with(provider, None);
+            assert_lines(
+                &text,
+                &[
+                    "COMPOSE_PROFILES=hindsight",
+                    "HINDSIGHT_IMAGE_TAG=1.3.0@sha256:hhh",
+                    &format!("HINDSIGHT_API_LLM_PROVIDER={}", provider.id()),
+                    "HINDSIGHT_API_LLM_API_KEY=placeholder-key",
+                ],
+            );
+            assert_eq!(text.matches(key.expose()).count(), 1);
+            assert!(!text.contains("PI_DEFAULT_PROVIDER="));
+            assert!(!text.contains("PI_DEFAULT_MODEL="));
+        }
+        let both = render_with(
+            Provider::OpenAi,
+            Some(TailscaleEnv {
+                image: &image,
+                device_name: "rakazo",
+                auth_key: None,
+            }),
         );
-        assert!(
-            !text.contains("OPENAI_API_KEY="),
-            "Rakazo's env never gets OpenAI's key"
-        );
-        let both = render_with(Some(TailscaleEnv {
-            image: &image,
-            device_name: "rakazo",
-            auth_key: None,
-        }));
         assert_lines(&both, &["COMPOSE_PROFILES=hindsight,tailscale"]);
     }
 }
