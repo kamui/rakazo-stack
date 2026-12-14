@@ -350,7 +350,7 @@ The full schema, with every field below; [docs/files.md](files.md#settingsjson) 
 }
 ```
 
-- `model_provider` is the answer to the Model provider question: `openrouter`, `openai`, `gemini`, `anthropic` or `none`. It is recorded even when the key was left blank.
+- `model_provider` is the answer to the Model provider question: `openrouter`, `openai`, `openai-memory-only`, `gemini`, `anthropic` or `none`. It is recorded even when the key was left blank.
 - `rakazo_model` is the Rakazo model override ([§8](#8-model-provider)). It is absent unless the Self-hoster adds it, and setup keeps it.
 - `memory` is the answer to the Memory question, `on` or `off`. Like `model_provider`, it is kept while the key is blank, so adding a key later brings the choice back. Memory runs only when it is `on` and a key is set ([#66](https://github.com/kamui/rakazo-stack/issues/66)).
 - `memory_model` is the memory model override ([§8](#8-model-provider)), under the same rules as `rakazo_model` ([#66](https://github.com/kamui/rakazo-stack/issues/66)).
@@ -417,7 +417,7 @@ One re-runnable command. It is an interactive wizard on a first run and safe to 
 | Question | First run | Re-run | Ticket |
 |---|---|---|---|
 | Owner email and password | Asked; the password twice, without echo. Password 16–128 characters, Rakazo's own bounds. A mismatch or a password out of bounds says what was wrong and asks again, up to 3 tries ([#81](https://github.com/kamui/rakazo-stack/issues/81)) | Email pre-filled. Password asked only when a database-only setting will be filled in; never saved. Asked once, as "the one you already sign in to Rakazo with", unless setup creates the Owner on this run, which asks twice as on a first run ([#81](https://github.com/kamui/rakazo-stack/issues/81)) | [#9, #19, #21, #61] |
-| Model provider | `openrouter` (default), `openai`, `gemini`, `anthropic` or `none`, typed | Pre-filled | [#36, #65] |
+| Model provider | `openrouter` (default), `openai`, `openai-memory-only`, `gemini`, `anthropic` or `none`, typed | Pre-filled | [#36, #65] |
 | Model provider key | Not asked for `none`. Without echo; blank allowed. Checked with the provider before saving ([§8](#key-check)); a rejected key is never saved | "set, press Enter to keep" | [#9, #36, #65] |
 | Composio project API key | Without echo; blank allowed. Checked with Composio before saving ([§13](#13-integrations-composio)); a rejected key is never saved | "set, press Enter to keep" | [#3, #9, #69] |
 | Access | localhost only (default), Tailscale, or bring-your-own (advanced, unsupported) | Pre-filled; switching warns first ([§11](#switching-the-instance-url)) | [#8, #68] |
@@ -555,24 +555,26 @@ Windows setup stays a Linux program inside WSL, and the Instance folder stays in
 
 ## 8. Model provider
 
-One key runs chat and memory. Setup asks which provider, then the key, and checks it with the provider before saving ([#36](https://github.com/kamui/rakazo-stack/issues/36), [#44](https://github.com/kamui/rakazo-stack/issues/44)).
+By default, one key runs chat and memory. Setup asks which provider, then the key, and checks it with the provider before saving ([#36](https://github.com/kamui/rakazo-stack/issues/36), [#44](https://github.com/kamui/rakazo-stack/issues/44)).
 
 | Provider | Rakazo (chat) | Hindsight (memory) | Who gets chat |
 |---|---|---|---|
 | OpenRouter (default) | env: `OPENROUTER_API_KEY`, `PI_DEFAULT_PROVIDER`, `PI_DEFAULT_MODEL=~z-ai/glm-flash-latest` | `HINDSIGHT_API_LLM_PROVIDER=openrouter`, `HINDSIGHT_API_LLM_MODEL=~z-ai/glm-flash-latest`, `HINDSIGHT_API_LLM_REASONING_EFFORT=low`, `HINDSIGHT_API_LLM_EXTRA_BODY={"provider":{"zdr":true,"data_collection":"deny"}}` | Everyone on the Instance |
 | OpenAI | per user: Owner connected through `models.connect`, model `gpt-6-luna` | `openai`, `gpt-6-luna` | Owner; others connect their own |
+| OpenAI for memory only (`openai-memory-only`) | Each person connects their own chat provider in Settings → Models, including a ChatGPT subscription. Setup leaves their connection alone. | `openai`, `gpt-6-luna` on the supplied OpenAI API key | Each connected person |
 | Gemini (billing-enabled key; setup says so) | per user: Owner connected through `models.connect`, model `gemini-3.5-flash-lite` | `gemini`, `gemini-3.5-flash-lite` | Owner; others connect their own |
 | Anthropic | env: `PI_DEFAULT_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `PI_DEFAULT_MODEL=claude-haiku-5-5` | `anthropic`, `claude-haiku-5-5` | Everyone on the Instance |
 | None (blank key) | nothing; each person connects a provider in Rakazo | off | Nobody until they connect |
 
 Sources: ([#33](https://github.com/kamui/rakazo-stack/issues/33), [#36](https://github.com/kamui/rakazo-stack/issues/36), [#44](https://github.com/kamui/rakazo-stack/issues/44), [#45](https://github.com/kamui/rakazo-stack/issues/45)).
 
+- With `openai-memory-only`, setup checks and saves the OpenAI key as usual and uses it only for Hindsight. Rakazo chat uses each person's own connection. Switching from `openai` follows the existing Checklist flow for an old Owner connection ([#135](https://github.com/kamui/rakazo-stack/issues/135)).
 - A blank key means the same as `none` for the Instance, whichever provider was chosen.
 - The key goes into `HINDSIGHT_API_LLM_API_KEY` for every provider, including OpenAI and Gemini, which Rakazo itself connects per user ([#44](https://github.com/kamui/rakazo-stack/issues/44)).
 - With OpenAI or Gemini, memory runs on the Owner's key for everyone, so other people's conversations are learned through the Owner's account. The README FAQ says so ([#50](https://github.com/kamui/rakazo-stack/issues/50)).
 - `OPENAI_API_KEY` and `GEMINI_API_KEY` are not written to Rakazo's env: Rakazo doesn't use them for runs ([#36](https://github.com/kamui/rakazo-stack/issues/36)).
 - Rakazo's id for Gemini is `google`, and its Settings → Models calls it Google. Setup always names the model to `models.connect`, because v0.16.0's own default for `google` is another model ([#67](https://github.com/kamui/rakazo-stack/issues/67)).
-- **Overrides.** `settings.json` may hold one Rakazo model (`rakazo_model`, written as `PI_DEFAULT_MODEL`) and one memory model (`memory_model`, written as `HINDSIGHT_API_LLM_MODEL`). An override that is empty or holds anything but ASCII letters, digits and `~ - _ . / : @` is invalid input. With OpenAI or Gemini the Rakazo model override is the `modelId` setup sends to `models.connect`: it takes effect when setup adds the connection or switches to the provider, and a connected model is otherwise changed in Rakazo ([#67](https://github.com/kamui/rakazo-stack/issues/67)). Choosing another provider removes both overrides, because they name models at the old one, and setup says so ([#65](https://github.com/kamui/rakazo-stack/issues/65), [#66](https://github.com/kamui/rakazo-stack/issues/66)). No per-operation Hindsight models (`HINDSIGHT_API_RETAIN_LLM_*`, `…_CONSOLIDATION_LLM_*`, `…_REFLECT_LLM_*`) ([#36](https://github.com/kamui/rakazo-stack/issues/36), [#51](https://github.com/kamui/rakazo-stack/issues/51)).
+- **Overrides.** `settings.json` may hold one Rakazo model (`rakazo_model`, written as `PI_DEFAULT_MODEL`) and one memory model (`memory_model`, written as `HINDSIGHT_API_LLM_MODEL`). An override that is empty or holds anything but ASCII letters, digits and `~ - _ . / : @` is invalid input. With OpenAI or Gemini the Rakazo model override is the `modelId` setup sends to `models.connect`: it takes effect when setup adds the connection or switches to the provider, and a connected model is otherwise changed in Rakazo ([#67](https://github.com/kamui/rakazo-stack/issues/67)). Setup removes each override when its provider changes and says so. Switching between `openai` and `openai-memory-only` keeps the memory model ([#65](https://github.com/kamui/rakazo-stack/issues/65), [#66](https://github.com/kamui/rakazo-stack/issues/66)). No per-operation Hindsight models (`HINDSIGHT_API_RETAIN_LLM_*`, `…_CONSOLIDATION_LLM_*`, `…_REFLECT_LLM_*`) ([#36](https://github.com/kamui/rakazo-stack/issues/36), [#51](https://github.com/kamui/rakazo-stack/issues/51)).
 - **Defaults belong to the program version.** `rakazo-stack update` moves to a newer program's defaults; overrides always win ([#36](https://github.com/kamui/rakazo-stack/issues/36)).
 - **Switching provider** never touches stored memories: Hindsight's embeddings run locally and don't depend on the provider ([#44](https://github.com/kamui/rakazo-stack/issues/44)).
 - **`~z-ai/glm-flash-latest` is an OpenRouter alias.** It moves when Z.ai ships a new Flash model, not on an Update. A Self-hoster who wants a fixed model sets the override (for example `z-ai/glm-5.3-flash`) ([#36](https://github.com/kamui/rakazo-stack/issues/36)).

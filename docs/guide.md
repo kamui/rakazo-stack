@@ -65,13 +65,15 @@ Setup checks your computer first. A problem it can't work around stops it before
 | Question | Notes |
 |---|---|
 | Owner email and password | Your Owner account in Rakazo. The password is 16–128 characters, typed twice; if the two don't match, setup asks again, up to three times. Setup never saves it. |
-| Model provider | `openrouter` (the default), `openai`, `gemini`, `anthropic` or `none`. |
+| Model provider | `openrouter` (the default), `openai`, `openai-memory-only`, `gemini`, `anthropic` or `none`. |
 | The Model provider's API key | Blank is allowed. Setup checks the key with the provider before saving it, and never saves a key the provider rejects. |
 | Composio project API key | Blank is allowed, and leaves integrations off. Checked with Composio the same way. |
 | Access | `localhost` (the default), `tailscale`, or `bring-your-own` (advanced, unsupported). See [Access](#access-this-computer-tailscale-or-your-own-instance-url). |
 | Memory | Asked only when you give a key. On by default; `off` stops Hindsight and keeps its data. |
 
 Keys and passwords are typed without being shown. Setup then starts everything, sets up your Owner account, voice and memory in Rakazo, and ends with a **Checklist**: anything left for you to do, such as a setting to turn on at your Model provider. The Checklist is printed again at the end of every run.
+
+To use a ChatGPT subscription for chat, choose `openai-memory-only`, enter your OpenAI API key for Hindsight, and leave Memory on. In Rakazo, connect your subscription under **Settings → Models**. If you previously used `openai` for chat, remove the old API-key connection there after switching. For a scripted setup, use `RAKAZO_STACK_MODEL_PROVIDER=openai-memory-only` and supply the key in `RAKAZO_STACK_OPENAI_API_KEY`.
 
 ### Running setup again
 
@@ -96,7 +98,7 @@ Each key comes from `RAKAZO_STACK_` followed by its name in `secrets.env`, for e
 
 ### Choosing other models
 
-Setup picks a model for chat and one for memory. To choose your own, add `rakazo_model` or `memory_model` to `~/rakazo-stack/settings.json` and run setup again; [docs/files.md](files.md#settingsjson) has the details. Choosing another Model provider removes both, because they name models at the old one.
+Setup picks a model for chat and one for memory. To choose your own, add `rakazo_model` or `memory_model` to `~/rakazo-stack/settings.json` and run setup again; [docs/files.md](files.md#settingsjson) has the details. Setup removes each override when its provider changes. Switching between `openai` and `openai-memory-only` keeps your memory model.
 
 OpenRouter's default, `~z-ai/glm-flash-latest`, is an alias that OpenRouter moves when Z.ai releases a new Flash model, so your model can change between Updates. Set `rakazo_model` and `memory_model` to a fixed model, such as `z-ai/glm-5.3-flash`, to stop that.
 

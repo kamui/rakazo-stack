@@ -23,7 +23,7 @@ Words like **Self-hoster** (you, the person running it) and **Instance** (your c
 | [Tailscale](https://tailscale.com) | Lets your phone and other devices reach it securely, at an address like `https://rakazo.<your-tailnet>.ts.net` | Only if you choose it |
 | Bot-computer firewall | Stops bot computers from reaching your computer, your home network and your Tailscale devices | Always |
 
-Setup also creates your Owner account in Rakazo and connects your voice to Lemonade. With an OpenAI or Gemini key it connects chat for that account, and if memory is on, it connects memory in your first Space. If any of these steps fails, the Checklist at the end of setup tells you how to finish it in Rakazo's settings.
+Setup also creates your Owner account in Rakazo and connects your voice to Lemonade. With the `openai` or `gemini` choice it connects chat for that account, and if memory is on, it connects memory in your first Space. If any of these steps fails, the Checklist at the end of setup tells you how to finish it in Rakazo's settings.
 
 Integrations through [Composio](https://composio.dev) are optional. Setup asks for a Composio project API key, and you can leave it blank.
 
@@ -37,6 +37,7 @@ Integrations through [Composio](https://composio.dev) are optional. Setup asks f
 - **A Model provider account.** Bring your own: setup asks which one and checks your key.
   - **OpenRouter** (recommended): one key runs chat and memory for everyone on your Instance. Setup picks GLM Flash (`~z-ai/glm-flash-latest`). In our test it cost about $3.70–5 a month for one active user sending 30 messages a day, chat and memory together. Turn on **ZDR only** in your OpenRouter privacy settings so providers don't keep your messages; setup checks it for you.
   - **OpenAI** or **Gemini**: one key runs chat and memory, but only your Owner account gets chat. Everyone else connects their own provider in Rakazo's settings. Gemini needs a key with billing turned on.
+  - **ChatGPT subscription for chat, OpenAI API key for memory**: choose `openai-memory-only` and enter the API key during setup. Connect your subscription in Rakazo under **Settings → Models**.
   - **Anthropic**: like OpenRouter, one key runs chat and memory for everyone on your Instance.
   - Leave the key blank and nothing is set up: memory stays off, and each person connects a provider in Rakazo's settings.
 - **Optional:** a Composio project API key, and a Tailscale account with an auth key that isn't ephemeral.
@@ -130,7 +131,7 @@ Run `rakazo-stack update`. It installs the newest releases on a best-effort basi
 No. Leave the Model provider key blank in setup, or answer `off` to the memory question, and memory stays off. If you turn it off later, your saved memories are kept, and setup's Checklist names any Space still connected to memory, for its owner to disconnect.
 
 **Does memory send my conversations anywhere else?**
-Only to your Model provider, the same one chat uses, so each conversation goes to it a second time. After each reply, Rakazo sends that turn to Hindsight, and Hindsight asks your Model provider to pick out facts worth remembering. With OpenAI or Gemini, memory runs on the Owner's key for everyone, so other people's conversations are learned through the Owner's account. To keep only facts that bots save on purpose, turn off **Learn from conversations** under **Settings → Memory → Edit**, in each Space.
+Hindsight sends each conversation to the Model provider configured for memory. With `openai-memory-only`, that is OpenAI, even when you use another provider for chat. After each reply, Rakazo sends that turn to Hindsight, and Hindsight asks your Model provider to pick out facts worth remembering. With OpenAI or Gemini, memory runs on the Owner's key for everyone, so other people's conversations are learned through the Owner's account. To keep only facts that bots save on purpose, turn off **Learn from conversations** under **Settings → Memory → Edit**, in each Space.
 
 **How do I turn on memory in another Space?**
 Setup turns memory on only in your first Space. Memory is set per Space, and only a Space's owner can connect it, so people you invite turn it on in their own Spaces. Open **Settings → Spaces**, pick the Space, and under **Settings for this Space** choose **Customize** next to **Memory provider**. Pick **Hindsight**, open **Advanced** and set **Connection** to **Self-hosted**. Enter `http://hindsight:8888` as the **Base URL**, paste the key from the `HINDSIGHT_API_TENANT_API_KEY` line in `~/rakazo-stack/secrets.env` as the **API key**, and choose **Connect**. With only one Space you won't see **Settings for this Space**: use **Settings → Memory → Connect** with the same steps, which connects your account and every Space of yours that has no connection of its own. On Rakazo v0.16.0, it's **Settings → Memory → Connect memory provider** in the Space that's open. Hindsight can only be reached from inside rakazo-stack, so the key works only by typing it into Rakazo, and Rakazo keeps each Space's memory separate.

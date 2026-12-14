@@ -92,7 +92,7 @@ impl fmt::Display for InputError {
             Self::PasswordsDiffer => f.write_str("the two Owner passwords don't match."),
             Self::UnknownProvider => write!(
                 f,
-                "the Model provider is openrouter, openai, gemini, anthropic or none (set {PROVIDER_VAR} with {NO_QUESTIONS_OPTION})."
+                "the Model provider is openrouter, openai, openai-memory-only, gemini, anthropic or none (set {PROVIDER_VAR} with {NO_QUESTIONS_OPTION})."
             ),
             Self::InvalidKey(service) => write!(
                 f,
@@ -231,7 +231,7 @@ pub fn collect(
         return Err(InputError::MissingPassword);
     }
     let model_provider = front.model_provider(recorded_provider)?;
-    let model_key = match model_provider.0 {
+    let model_key = match model_provider.memory_provider() {
         Some(provider) => pasted_key(secrets, provider.key_name(), |saved| {
             front.model_key(provider, saved)
         })?,
@@ -524,7 +524,7 @@ impl<P: Prompt> FrontEnd for Wizard<P> {
     fn model_provider(&mut self, recorded: Option<Choice>) -> Result<Choice, InputError> {
         let default = recorded.unwrap_or_default();
         let question = format!(
-            "Model provider (openrouter, openai, gemini, anthropic or none) [{}]: ",
+            "Model provider (openrouter, openai, openai-memory-only, gemini, anthropic or none) [{}]: ",
             default.id()
         );
         let answer = self.prompt.line(&question).ok_or(InputError::NoAnswer)?;
@@ -958,7 +958,7 @@ mod tests {
             wizard.prompt.asked,
             [
                 "Owner email [owner@example.com]: ",
-                "Model provider (openrouter, openai, gemini, anthropic or none) [openrouter]: ",
+                "Model provider (openrouter, openai, openai-memory-only, gemini, anthropic or none) [openrouter]: ",
                 "OpenRouter API key (blank for none): ",
                 "Composio project API key (blank for none): ",
             ]
@@ -1024,7 +1024,7 @@ mod tests {
     const SAVED: &str = "ANTHROPIC_API_KEY=placeholder-saved\n";
 
     fn anthropic() -> Choice {
-        Choice(Some(Provider::Anthropic))
+        Choice::Shared(Provider::Anthropic)
     }
 
     fn model(
@@ -1065,7 +1065,7 @@ mod tests {
             ]),
         };
         assert_eq!(
-            model(&mut given, Some(Choice(None)), SAVED),
+            model(&mut given, Some(Choice::None), SAVED),
             Ok((anthropic(), Some("placeholder-new".into())))
         );
 
@@ -1074,8 +1074,31 @@ mod tests {
         };
         assert_eq!(
             model(&mut none, Some(anthropic()), SAVED),
-            Ok((Choice(None), None))
+            Ok((Choice::None, None))
         );
+    }
+
+    #[test]
+    fn memory_only_openai_uses_the_saved_key_and_leaves_chat_to_rakazo() {
+        let mut wizard = Wizard {
+            prompt: Scripted::new(&["", "openai-memory-only", "", "", ""]),
+        };
+        let answers = collect(
+            &mut wizard,
+            Some("owner@example.com"),
+            None,
+            None,
+            &Secrets::parse("OPENAI_API_KEY=placeholder-saved\n"),
+            false,
+        )
+        .unwrap();
+        assert_eq!(answers.model_provider.chat_provider(), None);
+        assert_eq!(
+            answers.model_provider.memory_provider(),
+            Some(Provider::OpenAi)
+        );
+        assert_eq!(answers.model_key.unwrap().expose(), "placeholder-saved");
+        assert_eq!(answers.memory, Some(Memory::On));
     }
 
     #[test]
@@ -1183,7 +1206,7 @@ mod tests {
         assert_eq!(
             model(&mut paste, Some(anthropic()), SAVED),
             Ok((
-                Choice(Some(Provider::Gemini)),
+                Choice::Shared(Provider::Gemini),
                 Some("placeholder-new".into())
             ))
         );
@@ -1194,7 +1217,7 @@ mod tests {
         };
         assert_eq!(
             model(&mut none, Some(anthropic()), SAVED),
-            Ok((Choice(None), None))
+            Ok((Choice::None, None))
         );
         assert_eq!(none.prompt.asked.len(), 3, "no Model provider key question");
 
@@ -1213,7 +1236,7 @@ mod tests {
         let answers = collect(
             front,
             Some("owner@example.com"),
-            Some(Choice(None)),
+            Some(Choice::None),
             None,
             &Secrets::parse(secrets),
             false,

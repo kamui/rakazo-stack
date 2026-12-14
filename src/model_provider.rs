@@ -112,14 +112,18 @@ impl Provider {
     }
 }
 
-/// The answer to the Model provider question; `Choice(None)` is "none".
+/// The answer to the Model provider question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
-pub struct Choice(pub Option<Provider>);
+pub enum Choice {
+    Shared(Provider),
+    OpenAiMemoryOnly,
+    None,
+}
 
 impl Default for Choice {
     fn default() -> Self {
-        Self(Some(Provider::OpenRouter))
+        Self::Shared(Provider::OpenRouter)
     }
 }
 
@@ -127,16 +131,37 @@ impl Choice {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim().to_ascii_lowercase();
         if text == "none" {
-            return Some(Self(None));
+            return Some(Self::None);
+        }
+        if text == "openai-memory-only" {
+            return Some(Self::OpenAiMemoryOnly);
         }
         Provider::ALL
             .into_iter()
             .find(|provider| provider.id() == text)
-            .map(|provider| Self(Some(provider)))
+            .map(Self::Shared)
     }
 
     pub fn id(self) -> &'static str {
-        self.0.map_or("none", Provider::id)
+        match self {
+            Self::Shared(provider) => provider.id(),
+            Self::OpenAiMemoryOnly => "openai-memory-only",
+            Self::None => "none",
+        }
+    }
+
+    pub fn chat_provider(self) -> Option<Provider> {
+        match self {
+            Self::Shared(provider) => Some(provider),
+            Self::OpenAiMemoryOnly | Self::None => None,
+        }
+    }
+
+    pub fn memory_provider(self) -> Option<Provider> {
+        match self {
+            Self::OpenAiMemoryOnly => Some(Provider::OpenAi),
+            _ => self.chat_provider(),
+        }
     }
 }
 
@@ -236,14 +261,15 @@ pub fn is_model_id(model: &str) -> bool {
 }
 
 /// The Checklist item about the key itself, if any.
-pub fn key_item(chosen: Option<Provider>) -> Option<String> {
+pub fn key_item(chosen: Choice) -> Option<String> {
     match chosen {
-        None => Some(NO_KEY_ITEM.to_string()),
-        Some(provider) if provider.is_per_user() => Some(format!(
+        Choice::None => Some(NO_KEY_ITEM.to_string()),
+        Choice::OpenAiMemoryOnly => Some("For chat, connect your ChatGPT subscription or another provider in Rakazo under Settings → Models if you haven't already.".to_string()),
+        Choice::Shared(provider) if provider.is_per_user() => Some(format!(
             "Chat on your {} key is the Owner's alone: everyone else connects their own provider in Rakazo, under Settings → Models.",
             provider.name()
         )),
-        Some(_) => None,
+        Choice::Shared(_) => None,
     }
 }
 
@@ -720,7 +746,14 @@ mod tests {
 
     #[test]
     fn choices_round_trip_as_lowercase_words() {
-        for word in ["openrouter", "openai", "gemini", "anthropic", "none"] {
+        for word in [
+            "openrouter",
+            "openai",
+            "openai-memory-only",
+            "gemini",
+            "anthropic",
+            "none",
+        ] {
             let choice = Choice::parse(word).unwrap();
             let json = serde_json::to_string(&choice).unwrap();
             assert_eq!(json, format!("\"{word}\""));
@@ -743,15 +776,15 @@ mod tests {
 
     #[test]
     fn only_a_blank_key_or_a_per_user_provider_adds_a_key_item() {
-        assert!(key_item(None).unwrap().contains("Connect a model"));
+        assert!(key_item(Choice::None).unwrap().contains("Connect a model"));
         for provider in [Provider::OpenAi, Provider::Gemini] {
-            let item = key_item(Some(provider)).unwrap();
+            let item = key_item(Choice::Shared(provider)).unwrap();
             assert!(
                 item.contains("everyone else connects their own provider"),
                 "{item}"
             );
         }
-        assert_eq!(key_item(Some(Provider::OpenRouter)), None);
-        assert_eq!(key_item(Some(Provider::Anthropic)), None);
+        assert_eq!(key_item(Choice::Shared(Provider::OpenRouter)), None);
+        assert_eq!(key_item(Choice::Shared(Provider::Anthropic)), None);
     }
 }

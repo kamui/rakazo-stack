@@ -314,7 +314,7 @@ mod tests {
             computer_digest: "sha256:ccc".into(),
         });
         settings.owner_email = Some("owner@example.com".into());
-        settings.model_provider = Some(Choice(None));
+        settings.model_provider = Some(Choice::None);
         settings.rakazo_model = Some("z-ai/glm-5.3-flash".into());
         settings.filled_by_setup = vec![DatabaseSetting::Owner, DatabaseSetting::Voice];
         let text = settings.to_json();

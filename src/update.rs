@@ -313,7 +313,7 @@ fn running(settings: &Settings, secrets: &Secrets) -> Vec<Component> {
     }
     let key_saved = settings
         .model_provider
-        .and_then(|choice| choice.0)
+        .and_then(|choice| choice.memory_provider())
         .is_some_and(|provider| secrets.get(provider.key_name()).is_some());
     if settings.components.hindsight.is_some()
         && key_saved
@@ -1641,7 +1641,7 @@ mod tests {
             },
         });
         image(Component::Tailscale, "v1.104.7").put(&mut settings.components);
-        settings.model_provider = Some(Choice(Some(Provider::OpenRouter)));
+        settings.model_provider = Some(Choice::Shared(Provider::OpenRouter));
         assert_eq!(
             running(&settings, &secrets),
             [Component::Rakazo, Component::Lemonade]
@@ -1657,6 +1657,9 @@ mod tests {
                 Component::Tailscale
             ]
         );
+        settings.model_provider = Some(Choice::OpenAiMemoryOnly);
+        secrets = Secrets::parse("OPENAI_API_KEY=placeholder\n");
+        assert!(running(&settings, &secrets).contains(&Component::Hindsight));
         settings.memory = Some(Memory::Off);
         assert!(!running(&settings, &secrets).contains(&Component::Hindsight));
     }
