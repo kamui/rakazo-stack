@@ -34,10 +34,9 @@ enum Connection {
 impl Forwarder {
     fn connect(&mut self, browser: TcpStream) -> io::Result<Connection> {
         match self {
-            Self::Native(project) => Ok(Connection::native(
-                browser,
-                lemond::connect_management(project)?,
-            )),
+            Self::Native(project) => {
+                Connection::native(browser, lemond::connect_management(project)?)
+            }
             Self::Compose(command) => {
                 let child = command
                     .stdin(OwnedFd::from(browser.try_clone()?))
@@ -58,18 +57,19 @@ fn copy_stream(from: Arc<TcpStream>, to: Arc<TcpStream>) -> thread::JoinHandle<(
 }
 
 impl Connection {
-    fn native(browser: TcpStream, upstream: TcpStream) -> Self {
+    fn native(browser: TcpStream, upstream: TcpStream) -> io::Result<Self> {
+        browser.set_nonblocking(false)?;
         let upstream = Arc::new(upstream);
         let browser = Arc::new(browser);
         let workers = [
             copy_stream(browser.clone(), upstream.clone()),
             copy_stream(upstream.clone(), browser.clone()),
         ];
-        Self::Native {
+        Ok(Self::Native {
             browser,
             upstream,
             workers,
-        }
+        })
     }
 
     fn active(&mut self) -> bool {
@@ -187,12 +187,21 @@ mod tests {
         };
         let (mut browser, incoming) = pair();
         let (mut server, upstream) = pair();
-        let connection = Connection::native(incoming, upstream);
-        browser.write_all(b"request").unwrap();
+        incoming.set_nonblocking(true).unwrap();
+        let connection = Connection::native(incoming, upstream).unwrap();
+        browser.write_all(b"first").unwrap();
+        let mut first = [0; 5];
+        server.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"first");
+        server.write_all(b"ack").unwrap();
+        let mut ack = [0; 3];
+        browser.read_exact(&mut ack).unwrap();
+        assert_eq!(&ack, b"ack");
+        browser.write_all(b"second").unwrap();
         browser.shutdown(Shutdown::Write).unwrap();
         let mut request = String::new();
         server.read_to_string(&mut request).unwrap();
-        assert_eq!(request, "request");
+        assert_eq!(request, "second");
         server.write_all(b"response").unwrap();
         let mut response = [0; 8];
         browser.read_exact(&mut response).unwrap();
