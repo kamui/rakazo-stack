@@ -59,7 +59,7 @@ jobs:
           globs: '**/*.md'
       - uses: lycheeverse/lychee-action@v2.9.0
         with:
-          args: --offline --include-fragments --hidden --no-progress './**/*.md'
+          args: --offline --root-dir . --include-fragments --hidden --no-progress './**/*.md'
 
   check:
     needs: plan
