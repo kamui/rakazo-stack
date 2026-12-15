@@ -184,7 +184,20 @@ esac
     let hint = lines.next().unwrap().unwrap();
     assert!(hint.contains("LEMONADE_API_KEY from ~/rakazo-stack/secrets.env"));
     assert!(!hint.contains(SECRET));
-    assert!(lines.next().unwrap().unwrap().contains("Ctrl+C"));
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .unwrap()
+            .contains("Leave “Remember API key” off")
+    );
+    assert!(
+        lines
+            .next()
+            .unwrap()
+            .unwrap()
+            .contains("Close the browser tab, then press Ctrl+C")
+    );
 
     let mut sockets = Vec::new();
     for message in [b"first\0connection".as_slice(), b"second connection"] {

@@ -176,7 +176,7 @@ These work because setup writes the Compose settings to `~/rakazo-stack/.env`. C
 
 ### Managing Lemonade
 
-Run `rakazo-stack lemonade` and open the URL it prints in a browser on the same computer. If Lemonade asks for a key, use `LEMONADE_API_KEY` from `~/rakazo-stack/secrets.env`. Keep the command running while you manage models. Press Ctrl+C in that terminal to close the temporary proxy.
+Run `rakazo-stack lemonade` and open the URL it prints in a browser on the same computer. If Lemonade asks for a key, use `LEMONADE_API_KEY` from `~/rakazo-stack/secrets.env`. Leave **Remember API key** off. If you saved the key, uncheck the option and save, or clear site data for the printed URL. When you finish managing models, close the browser tab, then press Ctrl+C in the terminal to close the temporary proxy.
 
 On a Mac, the first run for each Lemonade version downloads its official browser app. Later runs use the cached copy. The app connects to the same native Lemonade that handles voice for your Instance.
 

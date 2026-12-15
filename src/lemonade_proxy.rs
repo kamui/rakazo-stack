@@ -3,6 +3,7 @@ use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -13,30 +14,100 @@ use crate::{
 
 const MAX_CONNECTIONS: usize = 32;
 
-struct Connection {
-    socket: TcpStream,
-    child: Child,
+enum Forwarder {
+    Native(String),
+    Compose(Command),
+}
+
+enum Connection {
+    Native {
+        browser: Arc<TcpStream>,
+        upstream: Arc<TcpStream>,
+        workers: [thread::JoinHandle<()>; 2],
+    },
+    Compose {
+        browser: TcpStream,
+        child: Child,
+    },
+}
+
+impl Forwarder {
+    fn connect(&mut self, browser: TcpStream) -> io::Result<Connection> {
+        match self {
+            Self::Native(project) => Ok(Connection::native(
+                browser,
+                lemond::connect_management(project)?,
+            )),
+            Self::Compose(command) => {
+                let child = command
+                    .stdin(OwnedFd::from(browser.try_clone()?))
+                    .stdout(OwnedFd::from(browser.try_clone()?))
+                    .stderr(Stdio::null())
+                    .spawn()?;
+                Ok(Connection::Compose { browser, child })
+            }
+        }
+    }
+}
+
+fn copy_stream(from: Arc<TcpStream>, to: Arc<TcpStream>) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let _ = io::copy(&mut &*from, &mut &*to);
+        let _ = to.shutdown(Shutdown::Write);
+    })
+}
+
+impl Connection {
+    fn native(browser: TcpStream, upstream: TcpStream) -> Self {
+        let upstream = Arc::new(upstream);
+        let browser = Arc::new(browser);
+        let workers = [
+            copy_stream(browser.clone(), upstream.clone()),
+            copy_stream(upstream.clone(), browser.clone()),
+        ];
+        Self::Native {
+            browser,
+            upstream,
+            workers,
+        }
+    }
+
+    fn active(&mut self) -> bool {
+        match self {
+            Self::Native { workers, .. } => workers.iter().any(|worker| !worker.is_finished()),
+            Self::Compose { child, .. } => matches!(child.try_wait(), Ok(None)),
+        }
+    }
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        let _ = self.socket.shutdown(Shutdown::Both);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        match self {
+            Self::Native {
+                browser, upstream, ..
+            } => {
+                let _ = browser.shutdown(Shutdown::Both);
+                let _ = upstream.shutdown(Shutdown::Both);
+            }
+            Self::Compose { browser, child } => {
+                let _ = browser.shutdown(Shutdown::Both);
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
     }
 }
 
 pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
     let (mut forward, assets) = if platform == Platform::MacOs {
-        if lemond::port_holder(&overrides::compose_project()) != lemond::PortHolder::Lemond {
+        let project = overrides::compose_project();
+        if lemond::port_holder(&project) != lemond::PortHolder::Lemond {
             return Err(io::Error::other(
                 "the Instance's lemond isn't running on its stack port.",
             ));
         }
-        let mut forward = Command::new("/usr/bin/nc");
-        forward.args(["127.0.0.1", &lemond::PORT.to_string()]);
         let assets = lemond::management_assets(folder).map_err(io::Error::other)?;
-        (forward, Some(assets))
+        (Forwarder::Native(project), Some(assets))
     } else {
         let docker =
             Docker::find(platform).ok_or_else(|| io::Error::other("no Docker CLI was found."))?;
@@ -64,7 +135,7 @@ pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
         }
         let mut forward = exec();
         forward.args(["nc", "lemonade", "13305"]);
-        (forward, None)
+        (Forwarder::Compose(forward), None)
     };
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     listener.set_nonblocking(true)?;
@@ -78,24 +149,20 @@ pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
         ui.as_ref().map_or(api, |ui| ui.address)
     );
     println!("If prompted, use LEMONADE_API_KEY from ~/rakazo-stack/secrets.env.");
-    println!("Press Ctrl+C to stop the temporary proxy.");
+    println!(
+        "Leave “Remember API key” off. If you saved the key, uncheck it and save, or clear site data for this URL."
+    );
+    println!("Close the browser tab, then press Ctrl+C to stop the temporary proxy.");
 
     let mut connections: Vec<Connection> = Vec::new();
     while !interrupt.caught() {
-        connections.retain_mut(|connection| matches!(connection.child.try_wait(), Ok(None)));
+        connections.retain_mut(Connection::active);
         if connections.len() >= MAX_CONNECTIONS {
             thread::sleep(Duration::from_millis(50));
             continue;
         }
         match listener.accept() {
-            Ok((socket, _)) => {
-                let child = forward
-                    .stdin(OwnedFd::from(socket.try_clone()?))
-                    .stdout(OwnedFd::from(socket.try_clone()?))
-                    .stderr(Stdio::null())
-                    .spawn()?;
-                connections.push(Connection { socket, child });
-            }
+            Ok((socket, _)) => connections.push(forward.connect(socket)?),
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(50));
             }
@@ -103,4 +170,34 @@ pub fn run(platform: Platform, folder: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn native_forwarding_preserves_half_close_and_stops_on_drop() {
+        let pair = || {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            (peer, listener.accept().unwrap().0)
+        };
+        let (mut browser, incoming) = pair();
+        let (mut server, upstream) = pair();
+        let connection = Connection::native(incoming, upstream);
+        browser.write_all(b"request").unwrap();
+        browser.shutdown(Shutdown::Write).unwrap();
+        let mut request = String::new();
+        server.read_to_string(&mut request).unwrap();
+        assert_eq!(request, "request");
+        server.write_all(b"response").unwrap();
+        let mut response = [0; 8];
+        browser.read_exact(&mut response).unwrap();
+        assert_eq!(&response, b"response");
+        drop(connection);
+        assert_eq!(browser.read(&mut response).unwrap(), 0);
+    }
 }
