@@ -1,5 +1,10 @@
 # rakazo-stack
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/setup.png">
+  <img src="docs/assets/setup.webp" alt="In this short demo, rakazo-stack setup uses one OpenRouter key for chat and memory, starts Rakazo locally and checks voice.">
+</picture>
+
 Run [Rakazo](https://github.com/elie222/rakazo) on your own computer, with voice and memory included, set up by one command.
 
 Words like **Self-hoster** (you, the person running it) and **Instance** (your copy of it) are explained in [GLOSSARY.md](GLOSSARY.md).
