@@ -4,6 +4,14 @@ Notable changes to rakazo-stack. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
+This is the first stable release of rakazo-stack. It includes the features and fixes from all three release candidates.
+
+### Added
+
+- Run `rakazo-stack lemonade` to manage the Instance's voice models in a browser on the same computer. Open the temporary URL it prints, then press Ctrl+C when you're done. Lemonade keeps running. On a Mac, the command downloads and caches the official browser app on first use for each Lemonade version. ([#145](https://github.com/kamui/rakazo-stack/pull/145))
+
 ## [0.1.0-rc.3] - 2026-12-14
 
 ### Added
@@ -57,7 +65,8 @@ Notable changes to rakazo-stack. The format follows [Keep a Changelog](https://k
 - Ctrl-C at the password prompt restores the terminal. ([#90](https://github.com/kamui/rakazo-stack/pull/90))
 - Shell variables stay out of Compose, and a stale model override is gone. ([#93](https://github.com/kamui/rakazo-stack/pull/93))
 
-[Unreleased]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.3...HEAD
+[Unreleased]: https://github.com/kamui/rakazo-stack/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.3...v0.1.0
 [0.1.0-rc.3]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.2...v0.1.0-rc.3
 [0.1.0-rc.2]: https://github.com/kamui/rakazo-stack/compare/v0.1.0-rc.1...v0.1.0-rc.2
 [0.1.0-rc.1]: https://github.com/kamui/rakazo-stack/releases/tag/v0.1.0-rc.1
