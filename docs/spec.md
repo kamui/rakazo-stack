@@ -376,7 +376,7 @@ Generated once, on the run that first needs them, and never regenerated ([#9](ht
 | `BETTER_AUTH_SECRET` | Rakazo sign-in | [#2](https://github.com/kamui/rakazo-stack/issues/2) |
 | `ENCRYPTION_KEY` | Rakazo's content encryption. Must never change after first start | [#2](https://github.com/kamui/rakazo-stack/issues/2) |
 | `SCREEN_PROXY_SECRET`, `SANDBOX_SUPERVISOR_TOKEN` | Rakazo's supervisor and screens. At least 32 characters, different from each other and from `BETTER_AUTH_SECRET` | [#2](https://github.com/kamui/rakazo-stack/issues/2) |
-| `LEMONADE_API_KEY` | Lemonade, on every OS; only the relay sends it | [#10, #17] |
+| `LEMONADE_API_KEY` | Lemonade, on every OS. The relay sends it for Rakazo, and the Self-hoster can enter it in Lemonade's management interface | [#10, #17, #144] |
 | `HINDSIGHT_DB_PASSWORD` | `hindsight-db` and `HINDSIGHT_API_DATABASE_URL`; hex, because it sits in a URL | [#44, #66] |
 | `HINDSIGHT_API_TENANT_API_KEY` | Hindsight's API key, 8–4096 characters; also stored by Rakazo for each connected Space | [#44, #49] |
 
@@ -632,6 +632,12 @@ Sources: ([#16](https://github.com/kamui/rakazo-stack/issues/16), [#17](https://
 - **Measured** on Docker Desktop for Windows (a 12-core Zen 4 desktop, Lemonade's default 4 threads) with Lemonade v2026.48.3: the relay's conversion (ffmpeg to 16 kHz WAV) took 48 ms for a 6 s WebM/Opus clip and 98 ms for a 29 s clip, medians of 5. Whisper itself took 3.5 s and 8.7 s for the same clips; speech about 0.9 s for a short reply. First downloads: `kokoro-v1` (354 MB) in 16 s and `Whisper-Small` in 23 s; first loads 5.8 s and 1.6 s ([#64](https://github.com/kamui/rakazo-stack/issues/64)).
 - Lemonade runs without `--convert` and without ffmpeg on every OS: the relay converts audio ([#17](https://github.com/kamui/rakazo-stack/issues/17)).
 - Lemonade re-downloads its backends after every version change, so voice comes back last after an Update ([#31](https://github.com/kamui/rakazo-stack/issues/31), [#32](https://github.com/kamui/rakazo-stack/issues/32)).
+
+### Local management interface
+
+`rakazo-stack lemonade` takes the Instance lock and prints a browser URL on `127.0.0.1` with an available port. On Linux and Windows the proxy forwards TCP connections through the running `lemonade-relay` container to `lemonade:13305`. Lemonade handles authentication. If prompted, the Self-hoster enters `LEMONADE_API_KEY` from `~/rakazo-stack/secrets.env` with **Remember API key** off and closes the tab when finished. Ctrl+C closes the temporary listeners and their connections while Lemonade keeps running ([#144](https://github.com/kamui/rakazo-stack/issues/144)).
+
+The macOS embeddable archive omits the browser app. On first use for a recorded version, the command verifies the matching official Darwin package against GitHub's SHA-256, expands it with `pkgutil`, and caches its web assets in `lemonade/versions/<tag>/management-ui`. A loopback listener serves the app and sets its browser API endpoint to a second temporary loopback port, which forwards to the Instance's existing native `lemond` on port 13315. Before forwarding browser data on each connection, the proxy checks that the Instance’s LaunchAgent owns the connected socket. The next run cleans up an interrupted package expansion under the Instance lock. Voice and loaded models continue running ([#144](https://github.com/kamui/rakazo-stack/issues/144#issuecomment-7717578302)).
 
 ### The Lemonade relay
 

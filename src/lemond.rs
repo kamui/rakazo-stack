@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::io::{self, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,6 +17,7 @@ use crate::checklist::Checklist;
 use crate::github;
 use crate::lemonade::{LEMONADE_REPO, LemonadeRelease};
 use crate::runlog::{self, Logged};
+use crate::settings::Settings;
 use crate::voice;
 
 /// A loopback port of the stack's own, so it can't collide with an upstream Lemonade on
@@ -101,11 +103,8 @@ pub fn choose_tarball(
         let name = tarball_name(&tag);
         let digest = releases
             .iter()
-            .filter(|release| release.tag_name == tag)
-            .flat_map(|release| &release.assets)
-            .find(|asset| asset.name == name)
-            .and_then(|asset| asset.digest.clone())
-            .filter(|digest| is_sha256(digest));
+            .find_map(|release| asset_digest(release, &tag, &name))
+            .map(str::to_owned);
         match digest {
             Some(digest) => {
                 return Ok(TarballResolution {
@@ -129,6 +128,83 @@ fn is_sha256(digest: &str) -> bool {
     digest
         .strip_prefix("sha256:")
         .is_some_and(|hex| hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+pub fn management_assets(folder: &Path) -> Result<PathBuf, String> {
+    let settings = fs::read_to_string(folder.join("settings.json")).map_err(|e| e.to_string())?;
+    let release = Settings::parse(&settings)
+        .map_err(|e| e.to_string())?
+        .lemonade_release()
+        .ok_or("the Instance has no recorded Lemonade version.")?;
+    let tag = &release.tag;
+    if !github::is_release_tag(tag) {
+        return Err("the Instance has an invalid Lemonade version.".into());
+    }
+    let version = folder.join("lemonade/versions").join(tag);
+    let staging_name = ".management-ui.partial";
+    match fs::remove_dir_all(version.join(staging_name)) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.to_string()),
+    }
+    let cache = version.join("management-ui");
+    for assets in [version.join("resources/web-app"), cache.clone()] {
+        if assets.join("index.html").is_file() {
+            return Ok(assets);
+        }
+    }
+    let agent = crate::http::agent();
+    let name = format!("Lemonade-{}-Darwin.pkg", &tag[1..]);
+    let metadata = github::fetch_release(&agent, LEMONADE_REPO, tag).map_err(|e| e.to_string())?;
+    let metadata: Release = serde_json::from_slice(&metadata).map_err(|e| e.to_string())?;
+    let digest = asset_digest(&metadata, tag, &name).ok_or_else(|| {
+        format!("Lemonade {tag} has no verified macOS package for the management interface.")
+    })?;
+    println!("Downloading Lemonade {tag}'s management interface for macOS…");
+    let url = format!("https://github.com/{LEMONADE_REPO}/releases/download/{tag}/{name}");
+    let bytes = download(&agent, &url)?;
+    verify(&bytes, digest)?;
+    let work = tempfile::Builder::new()
+        .prefix(staging_name)
+        .rand_bytes(0)
+        .tempdir_in(&version)
+        .map_err(|e| e.to_string())?;
+    let package = work.path().join("Lemonade.pkg");
+    fs::write(&package, bytes).map_err(|e| e.to_string())?;
+    let expanded = work.path().join("expanded");
+    if !Command::new("/usr/sbin/pkgutil")
+        .arg("--expand-full")
+        .arg(package)
+        .arg(&expanded)
+        .output()
+        .map_err(|e| e.to_string())?
+        .status
+        .success()
+    {
+        return Err(format!("couldn't expand Lemonade {tag}'s macOS package."));
+    }
+    let assets = expanded
+        .join(name.replace(".pkg", "-Resources.pkg"))
+        .join("Payload/Library/Application Support/Lemonade/resources/web-app");
+    if !assets.join("index.html").is_file() {
+        return Err(format!(
+            "Lemonade {tag}'s macOS package is missing its browser app."
+        ));
+    }
+    fs::rename(assets, &cache).map_err(|e| e.to_string())?;
+    Ok(cache)
+}
+
+fn asset_digest<'a>(release: &'a Release, tag: &str, name: &str) -> Option<&'a str> {
+    if release.tag_name != tag {
+        return None;
+    }
+    release
+        .assets
+        .iter()
+        .find(|asset| asset.name == name)
+        .and_then(|asset| asset.digest.as_deref())
+        .filter(|digest| is_sha256(digest))
 }
 
 /// Resolves the release on a first run (spec §4).
@@ -440,8 +516,59 @@ pub fn port_holder(project: &str) -> PortHolder {
         ],
     )
     .unwrap_or_default();
-    let lemond_pid = launchctl_print(uid(), &label(project)).and_then(|out| printed_pid(&out));
+    let lemond_pid = agent_pid(project);
     decide_port(listening, &parse_lsof(&lsof), lemond_pid)
+}
+
+fn agent_pid(project: &str) -> Option<u32> {
+    launchctl_print(uid(), &label(project)).and_then(|out| printed_pid(&out))
+}
+
+pub fn connect_management(project: &str) -> io::Result<TcpStream> {
+    let socket = TcpStream::connect((HOST, PORT))?;
+    let server = socket.peer_addr()?;
+    let client = socket.local_addr()?;
+    let unverified =
+        || io::Error::other("couldn't verify that the connected server is the Instance's lemond.");
+    let pid = agent_pid(project).ok_or_else(unverified)?;
+    let args = [
+        "-nP".into(),
+        "-a".into(),
+        format!("-p{pid}"),
+        format!("-i4TCP:{PORT}"),
+        "-sTCP:ESTABLISHED".into(),
+        "-Fn".into(),
+    ];
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    loop {
+        // connect() can complete before lemond accepts its side of the connection.
+        if command_stdout("lsof", &args)
+            .is_some_and(|sockets| owns_connection(&sockets, pid, server, client))
+        {
+            return if agent_pid(project) == Some(pid) {
+                Ok(socket)
+            } else {
+                Err(unverified())
+            };
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(unverified());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn owns_connection(output: &str, pid: u32, server: SocketAddr, client: SocketAddr) -> bool {
+    let name = format!("n{server}->{client}");
+    let mut owner = None;
+    for line in output.lines() {
+        if let Some(process) = line.strip_prefix('p') {
+            owner = process.parse().ok();
+        } else if owner == Some(pid) && line == name {
+            return true;
+        }
+    }
+    false
 }
 
 /// The last lines of lemond's log for a Checklist item, with the key taken out in case
@@ -780,6 +907,50 @@ mod tests {
     const DIGEST: &str = "sha256:d0a78d095bd6a4c2403993cf5b65d97acc1b311b72663818609062860a38d8cf";
 
     #[test]
+    fn management_assets_follow_the_recorded_version() {
+        let folder = tempfile::tempdir().unwrap();
+        let version = folder.path().join("lemonade/versions/v2026.48.3");
+        let cache = version.join("management-ui");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("index.html"), "browser app").unwrap();
+        let mut settings = Settings::new(&crate::resolve::RakazoRelease {
+            tag: "v0.16.0".into(),
+            app_digest: "sha256:a".into(),
+            computer_digest: "sha256:c".into(),
+        });
+        let mut release = LemonadeRelease {
+            tag: "v2026.48.3".into(),
+            digest: DIGEST.into(),
+        };
+        settings.record_lemonade(&release);
+        let write = |settings: &Settings| {
+            fs::write(
+                folder.path().join("settings.json"),
+                serde_json::to_vec(settings).unwrap(),
+            )
+            .unwrap()
+        };
+        write(&settings);
+        let partial = version.join(".management-ui.partial");
+        fs::create_dir_all(partial.join("expanded")).unwrap();
+        fs::write(partial.join("Lemonade.pkg"), "incomplete").unwrap();
+        assert_eq!(management_assets(folder.path()).unwrap(), cache);
+        assert!(!partial.exists());
+        let bundled = version.join("resources/web-app");
+        fs::create_dir_all(&bundled).unwrap();
+        fs::write(bundled.join("index.html"), "bundled app").unwrap();
+        assert_eq!(management_assets(folder.path()).unwrap(), bundled);
+        release.tag = "../other".into();
+        settings.record_lemonade(&release);
+        write(&settings);
+        assert!(
+            management_assets(folder.path())
+                .unwrap_err()
+                .contains("invalid Lemonade version")
+        );
+    }
+
+    #[test]
     fn picks_the_newest_stable_release_with_a_macos_tarball() {
         let json = releases(&[
             (
@@ -1046,6 +1217,22 @@ mod tests {
                 "auto_check_model_updates=false",
             ]
         );
+    }
+
+    #[test]
+    fn requires_the_agents_side_of_the_connected_socket() {
+        let server = "127.0.0.1:13315".parse().unwrap();
+        let client = "127.0.0.1:49152".parse().unwrap();
+        let other = format!(
+            "p42\nn{server}\nn{server}->127.0.0.1:49153\nn{client}->{server}\np17\nn{server}->{client}\n"
+        );
+        assert!(!owns_connection(&other, 42, server, client));
+        assert!(owns_connection(
+            &format!("{other}p42\nn{server}->{client}\n"),
+            42,
+            server,
+            client
+        ));
     }
 
     #[test]
