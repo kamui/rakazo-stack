@@ -1,0 +1,11 @@
+{
+  "config": {
+    "default": false,
+    "heading-increment": true,
+    "reversed-link": true,
+    "no-missing-space-atx": true,
+    "no-empty-links": true,
+    "reference-links-images": true
+  },
+  "dot": true
+}

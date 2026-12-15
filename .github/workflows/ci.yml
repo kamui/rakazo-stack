@@ -16,7 +16,54 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+      matrix: ${{ steps.shards.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=$BEFORE
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            # GitHub checks out the merge commit with the base as its first parent.
+            base=HEAD^1
+          elif [[ $base != 0000000000000000000000000000000000000000 ]] &&
+               ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base" || echo "::notice::Push base unavailable; running full CI."
+          fi
+          code=true
+          if git rev-parse --verify --quiet "$base^{commit}" >/dev/null &&
+             ! git diff --quiet "$base" HEAD &&
+             git diff --no-renames --quiet "$base" HEAD -- . ':(exclude,glob)**/*.md' ':(exclude,top)docs/**'; then
+            code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - id: shards
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          matrix=$(scripts/integration-shards.sh matrix)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: DavidAnson/markdownlint-cli2-action@v25.1.0
+        with:
+          globs: '**/*.md'
+      - uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: --offline --root-dir . --include-fragments --hidden --no-progress './**/*.md'
+
   check:
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -26,43 +73,16 @@ jobs:
       - run: cargo test --locked
       - run: scripts/integration-shards.sh check
 
-  # The ignored tests need Docker: they run `setup` against real Rakazo images and
-  # tear the test Instance down. They take turns on one engine, so they're split across
-  # runners, each with an engine of its own. A pull request that changes only Markdown
-  # skips them.
-  integration-plan:
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.plan.outputs.run }}
-      matrix: ${{ steps.plan.outputs.matrix }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 2
-      - id: plan
-        run: |
-          run=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            # A pull request checks out its merge commit, whose first parent is the base.
-            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
-            if [ -n "$changed" ] && ! grep -qvE '\.md$|^docs/' <<<"$changed"; then
-              run=false
-              echo "::notice::Only Markdown changed, so the integration tests are skipped."
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(scripts/integration-shards.sh matrix)" >> "$GITHUB_OUTPUT"
-
   integration-shard:
     name: integration (${{ matrix.shard }})
-    needs: integration-plan
-    if: needs.integration-plan.outputs.run == 'true'
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.integration-plan.outputs.matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7.0.1
       - run: df -h /
@@ -78,27 +98,31 @@ jobs:
 
   # One result for the shards, under the job's old name.
   integration:
-    needs: [integration-plan, integration-shard]
+    needs: [plan, integration-shard]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
-          PLAN: ${{ needs.integration-plan.result }}
-          RUN: ${{ needs.integration-plan.outputs.run }}
+          PLAN: ${{ needs.plan.result }}
+          RUN: ${{ needs.plan.outputs.code }}
           SHARDS: ${{ needs.integration-shard.result }}
         run: |
           case "$PLAN $RUN $SHARDS" in
             "success true success" | "success false skipped") ;;
-            *) echo "::error::integration-plan $PLAN, shards $SHARDS"; exit 1 ;;
+            *) echo "::error::plan $PLAN, shards $SHARDS"; exit 1 ;;
           esac
 
   # Both executables with their gates, and an install.sh run against them.
   build:
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     uses: ./.github/workflows/build.yml
     with:
       tag: v0.0.0-ci
 
   relay:
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -113,6 +137,8 @@ jobs:
 
   # The rules land in a Docker-in-Docker engine the script starts, not in the runner's.
   computer-egress:
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
