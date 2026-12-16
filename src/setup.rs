@@ -11,7 +11,7 @@ use crate::checklist::Checklist;
 use crate::composio;
 use crate::computer_egress;
 use crate::database_settings;
-use crate::docker::{ContainerSummary, Docker};
+use crate::docker::{ContainerSummary, Docker, Info};
 use crate::envfile::{self, EnvInputs, STACK_COMPOSE_FILE, TailscaleEnv};
 use crate::github::{self, HINDSIGHT_REPO, RAKAZO_REPO};
 use crate::http;
@@ -52,6 +52,7 @@ impl<E: std::fmt::Display> From<E> for SetupError {
 /// One run's fixed inputs to `.env`, besides `settings.json` and `secrets.env`.
 struct Stack<'a> {
     project: String,
+    docker_memory_bytes: u64,
     release: RakazoRelease,
     web_port: u16,
     access: Access,
@@ -76,6 +77,7 @@ impl Stack<'_> {
         };
         envfile::render(&EnvInputs {
             project: &self.project,
+            computer_memory: settings.computer_memory(self.docker_memory_bytes),
             rakazo: &self.release,
             lemonade: self.lemonade.as_ref(),
             secrets,
@@ -103,8 +105,7 @@ pub struct Setup<'a> {
     pub docker: &'a Docker,
     pub folder: &'a InstanceFolder,
     pub no_questions: bool,
-    /// From preflight: `docker info` reports the `nftables` firewall backend.
-    pub nftables: bool,
+    pub docker_info: Option<&'a Info>,
     /// `update`'s switch: the settings to run and record in place of `settings.json`'s,
     /// with the new versions (spec §14, step 9).
     pub switch: Option<&'a Settings>,
@@ -302,6 +303,7 @@ impl Setup<'_> {
         write_stack_files(&agent, self.folder, &release.tag)?;
         let stack = Stack {
             project: overrides::compose_project(),
+            docker_memory_bytes: self.docker_info.map_or(0, |info| info.mem_total),
             release,
             web_port: overrides::web_port(),
             access,
@@ -431,7 +433,7 @@ impl Setup<'_> {
         computer_egress::check(
             self.docker,
             self.folder.path(),
-            self.nftables,
+            self.docker_info.is_some_and(Info::firewall_is_nftables),
             &mut checklist,
         )?;
         let rakazo = LocalRakazo {
@@ -897,6 +899,7 @@ mod tests {
     fn tailscale_stack(release: RakazoRelease, project: &str) -> Stack<'static> {
         Stack {
             project: project.into(),
+            docker_memory_bytes: 12 << 30,
             release,
             web_port: 5173,
             access: Access::Tailscale {
@@ -935,6 +938,9 @@ mod tests {
         assert!(joined.contains("\nTS_HOSTNAME=rakazo-1\n"), "{joined}");
         assert!(joined.contains("\nRAKAZO_HOST=rakazo-1.example.ts.net\n"));
         assert!(!joined.contains("TS_AUTHKEY"));
+        for env in [unresolved, joining, joined] {
+            assert!(env.lines().any(|line| line == "RAKAZO_COMPUTER_MEMORY=4g"));
+        }
     }
 
     #[test]
@@ -1019,6 +1025,10 @@ mod tests {
 
         let model: serde_json::Value =
             serde_json::from_str(&compose(&["config", "--format", "json"])).unwrap();
+        assert_eq!(
+            model["services"]["supervisor"]["environment"]["RAKAZO_COMPUTER_MEMORY"],
+            "4g"
+        );
         let service = &model["services"]["tailscale"];
         assert_eq!(
             service["image"],

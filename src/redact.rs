@@ -5,7 +5,6 @@ use std::path::Path;
 
 use crate::access::DEFAULT_DEVICE_NAME;
 use crate::secrets::Secrets;
-use crate::settings::Settings;
 
 /// Shorter values are no key, and replacing them would garble the log.
 const SHORTEST_SECRET: usize = 4;
@@ -74,23 +73,20 @@ impl Redactions {
     }
 
     pub fn settings_file(&mut self, text: &str) {
-        if let Ok(settings) = Settings::parse(text) {
-            self.settings(&settings);
-        }
-    }
-
-    pub fn settings(&mut self, settings: &Settings) {
-        if let Some(email) = &settings.owner_email {
+        let Ok(settings) = serde_json::from_str::<serde_json::Value>(text) else {
+            return;
+        };
+        if let Some(email) = settings["owner_email"].as_str() {
             self.personal(email, OWNER_EMAIL);
         }
-        if let Some(url) = &settings.bring_your_own_url {
+        if let Some(url) = settings["bring_your_own_url"].as_str() {
             self.instance_url(url);
         }
         // The host itself is any `ts.net` name, which `apply` replaces wherever it is.
-        if let Some(name) = &settings.tailscale_dns_name {
+        if let Some(name) = settings["tailscale_dns_name"].as_str() {
             self.personal(&format!("https://{name}"), INSTANCE_URL);
         }
-        if let Some(name) = &settings.tailscale_device_name {
+        if let Some(name) = settings["tailscale_device_name"].as_str() {
             self.device_name(name);
         }
     }
@@ -287,22 +283,18 @@ mod tests {
         COMPOSIO_API_KEY=ak_PLACEHOLDER000000\n\
         TS_AUTHKEY=tskey-auth-kPLACEHOLDER-0000000000\n";
 
-    fn settings() -> Settings {
-        let mut settings = Settings::parse(
-            r#"{"schema":1,"program_version":"0.1.0","components":{"rakazo":{"version":"v0.16.0","images":{"app":"sha256:a","computer":"sha256:c"}}}}"#,
-        )
-        .unwrap();
-        settings.owner_email = Some("owner@example.com".into());
-        settings.tailscale_device_name = Some("den-pc".into());
-        settings.tailscale_dns_name = Some("den-pc.tail0000.ts.net".into());
-        settings.bring_your_own_url = Some("https://chat.example.com:8443".into());
-        settings
-    }
-
     fn redactions() -> Redactions {
         let mut redactions = Redactions::default();
         redactions.secrets_file(SECRETS);
-        redactions.settings(&settings());
+        redactions.settings_file(
+            r#"{
+            "owner_email": "owner@example.com",
+            "tailscale_device_name": "den-pc",
+            "tailscale_dns_name": "den-pc.tail0000.ts.net",
+            "bring_your_own_url": "https://chat.example.com:8443",
+            "computer_memory": "invalid"
+        }"#,
+        );
         redactions.home(Path::new("/home/Someone"));
         redactions
     }

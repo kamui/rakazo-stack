@@ -13,7 +13,7 @@ use crate::access::{AUTH_KEY_NAME, Access, AccessMode, AuthKey, SWITCH_WARNING};
 use crate::answers::{AUTH_KEY_VAR, Prompt};
 use crate::backup::{self, PASSPHRASE_VAR};
 use crate::backup_file::{self, Part, Passphrase};
-use crate::docker::Docker;
+use crate::docker::{Docker, Info};
 use crate::envfile::{self, EnvInputs};
 use crate::http;
 use crate::instance::InstanceFolder;
@@ -136,7 +136,7 @@ pub struct Restore<'a> {
     pub file: &'a Path,
     pub replace: Replace,
     /// From preflight, for setup's hand-over.
-    pub nftables: bool,
+    pub docker_info: Option<&'a Info>,
 }
 
 impl Restore<'_> {
@@ -246,7 +246,13 @@ impl Restore<'_> {
             &opened.settings.components.rakazo.version,
         )
         .map_err(|err| err.0)?;
-        let env = provisional_env(project, &opened.settings, &opened.secrets, self.platform);
+        let env = provisional_env(
+            project,
+            &opened.settings,
+            &opened.secrets,
+            self.platform,
+            self.docker_info.map_or(0, |info| info.mem_total),
+        );
         self.folder
             .write(".env", env.as_bytes())
             .map_err(|err| err.to_string())?;
@@ -304,7 +310,7 @@ impl Restore<'_> {
             docker: self.docker,
             folder: self.folder,
             no_questions: true,
-            nftables: self.nftables,
+            docker_info: self.docker_info,
             switch: None,
         }
         .run()
@@ -818,6 +824,7 @@ fn provisional_env(
     settings: &Settings,
     secrets: &Secrets,
     here: Platform,
+    docker_memory_bytes: u64,
 ) -> String {
     let web_port = overrides::web_port();
     let lemonade = settings
@@ -825,6 +832,7 @@ fn provisional_env(
         .filter(|_| here != Platform::MacOs);
     let mut env = envfile::render(&EnvInputs {
         project,
+        computer_memory: settings.computer_memory(docker_memory_bytes),
         rakazo: &settings.rakazo_release(),
         lemonade: lemonade.as_ref(),
         secrets,
@@ -1323,10 +1331,12 @@ mod tests {
 
     #[test]
     fn the_provisional_env_starts_both_databases_and_nothing_else() {
-        let recorded = with_hindsight(settings("v0.16.0"), "1.3.0");
-        let env = provisional_env("rkst-unit", &recorded, &secrets(), Platform::MacOs);
+        let mut recorded = with_hindsight(settings("v0.16.0"), "1.3.0");
+        recorded.computer_memory = Some("6g".into());
+        let env = provisional_env("rkst-unit", &recorded, &secrets(), Platform::MacOs, 8 << 30);
         for line in [
             "COMPOSE_PROJECT_NAME=rkst-unit",
+            "RAKAZO_COMPUTER_MEMORY=6g",
             "COMPOSE_PROFILES=",
             "RAKAZO_IMAGE_TAG=v0.16.0@sha256:aaa",
             "HINDSIGHT_DB_IMAGE_TAG=pg18@sha256:ddd",
@@ -1342,6 +1352,12 @@ mod tests {
             &settings("v0.16.0"),
             &secrets(),
             Platform::Linux,
+            12 << 30,
+        );
+        assert!(
+            without
+                .lines()
+                .any(|line| line == "RAKAZO_COMPUTER_MEMORY=4g")
         );
         assert!(!without.contains("HINDSIGHT_DB_IMAGE_TAG"));
     }

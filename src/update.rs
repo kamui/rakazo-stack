@@ -12,7 +12,7 @@ use crate::answers::{Prompt, Terminal};
 use crate::backup::{self, Backup, PASSPHRASE_VAR, Taken};
 use crate::backup_file::{self, Part, Passphrase};
 use crate::computer_egress;
-use crate::docker::Docker;
+use crate::docker::{Docker, Info};
 use crate::envfile::{self, Images};
 use crate::github::{self, HINDSIGHT_REPO, RAKAZO_REPO};
 use crate::holds::{self, Component, Holds};
@@ -682,7 +682,7 @@ pub struct Update<'a> {
     pub docker: &'a Docker,
     pub folder: &'a InstanceFolder,
     pub home: &'a Path,
-    pub nftables: bool,
+    pub docker_info: Option<&'a Info>,
     pub options: Options,
 }
 
@@ -859,7 +859,7 @@ impl Update<'_> {
             docker: self.docker,
             folder: self.folder,
             no_questions: true,
-            nftables: self.nftables,
+            docker_info: self.docker_info,
             switch: Some(&next),
         };
         if let Err(err) = switch.run() {
@@ -980,7 +980,7 @@ impl Update<'_> {
             folder: self.folder,
             file: &taken.path,
             replace: Replace::Confirmed,
-            nftables: self.nftables,
+            docker_info: self.docker_info,
         };
         let env = |name: &str| std::env::var(name).ok();
         restore

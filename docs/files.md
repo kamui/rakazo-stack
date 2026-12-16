@@ -51,6 +51,7 @@ Setup rewrites `.env`, both compose files, `relay/` and `computer-egress/` on ev
 To change a setting, run `rakazo-stack setup` again. Only these hand edits are expected:
 
 - In `settings.json`, add, change or remove `rakazo_model` and `memory_model`, then run setup. A model name holds only ASCII letters, digits and `~ - _ . / : @`. Setup keeps your values when it rewrites the file, but drops any field it doesn't know.
+- To change the RAM cap for new bot computers, add `"computer_memory": "6g"` to `settings.json` and run setup. To return to automatic selection, remove the field and run setup again.
 - In `secrets.env`, delete the `COMPOSIO_API_KEY` line to turn integrations off, then run setup. Never change a generated secret: `ENCRYPTION_KEY` in particular must never change once Rakazo has started, or Rakazo can't read its own data.
 
 ## Who can read your secrets
@@ -96,6 +97,7 @@ Every field:
 | `owner_email` | an email address | The Owner account in Rakazo. |
 | `model_provider` | `"openrouter"`, `"openai"`, `"gemini"`, `"anthropic"` or `"none"`. Older files also accept the `-memory-only` suffix | Rakazo chat choice. Kept even while the key is blank. |
 | `rakazo_model` | a model name | Optional: the model Rakazo's chat uses instead of the default. With OpenAI or Gemini it applies when setup connects the Owner's account to the provider; after that, change the model in Rakazo. |
+| `computer_memory` | `"1g"` through `"8388607g"`, in whole GiB | Optional RAM cap for each new bot computer. Backups keep an explicit value. |
 | `memory_provider` | `"openrouter"`, `"openai"`, `"anthropic"` or `"gemini"` | Hindsight uses its own key at this provider. Absent when sharing the chat key. |
 | `memory` | `"on"` or `"off"` | Whether Hindsight is enabled. Memory runs only when it's `on` and a key is set. |
 | `memory_model` | a model name | Optional: the model memory uses instead of the default. |
@@ -109,6 +111,8 @@ Every field:
 | `components` | see below | The version and image digests of each Component the Instance runs. |
 | `holds` | for example `{ "lemonade": "v2026.48.3" }` | Each held Component's version. Absent when there are none. |
 | `failed_update` | for example `{ "to": { "rakazo": "v0.17.0" }, "on": "2026-11-27" }` | After a rolled-back Update: the versions it tried and the day it failed. The next Update that goes through removes it. |
+
+By default, setup and an Update that switches versions select 4 GiB per bot computer when Docker reports at least 12 GiB, and 2 GiB otherwise. Restore uses the destination engine for this choice. An Instance with memory, Tailscale and one busy 4 GiB computer is estimated to use about 9.1–9.7 GiB. Allow for several computers reaching their caps together. Compose applies the cap to `supervisor`. Existing bot containers keep their original limit, even after a stop and start if Rakazo reuses the container.
 
 Switching access mode keeps the other modes' fields, so switching back fills in your old answers.
 
