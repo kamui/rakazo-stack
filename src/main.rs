@@ -217,7 +217,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let mut nftables = false;
+    let mut docker_info = None;
     if let Some(preflight_command) = command.preflight() {
         let recorded_rakazo = folder
             .read("settings.json")
@@ -232,10 +232,6 @@ fn main() -> ExitCode {
             first_setup,
             recorded_rakazo,
         );
-        nftables = facts
-            .info
-            .as_ref()
-            .is_some_and(|i| i.firewall_is_nftables());
         let findings = preflight::evaluate(&facts);
         for finding in &findings {
             let label = match finding.level {
@@ -250,6 +246,7 @@ fn main() -> ExitCode {
             }
             return ExitCode::FAILURE;
         }
+        docker_info = facts.info;
         runlog::warn("Preflight passed.");
     }
 
@@ -263,7 +260,14 @@ fn main() -> ExitCode {
         } else {
             restore::Replace::No
         };
-        return run_restore(platform, &folder, file, replace, nftables, folder_existed);
+        return run_restore(
+            platform,
+            &folder,
+            file,
+            replace,
+            docker_info.as_ref(),
+            folder_existed,
+        );
     }
 
     if let Command::Uninstall {
@@ -291,7 +295,7 @@ fn main() -> ExitCode {
             docker: &docker,
             folder: &folder,
             home: &home,
-            nftables,
+            docker_info: docker_info.as_ref(),
             options: update::Options {
                 yes,
                 no_backup,
@@ -315,7 +319,7 @@ fn main() -> ExitCode {
             docker: &docker,
             folder: &folder,
             no_questions,
-            nftables,
+            docker_info: docker_info.as_ref(),
             switch: None,
         };
         return match setup.run() {
@@ -356,7 +360,7 @@ fn run_restore(
     folder: &InstanceFolder,
     file: &std::path::Path,
     replace: restore::Replace,
-    nftables: bool,
+    docker_info: Option<&docker::Info>,
     folder_existed: bool,
 ) -> ExitCode {
     let docker = docker::Docker::find(platform).expect("preflight found Docker");
@@ -367,7 +371,7 @@ fn run_restore(
         folder,
         file,
         replace,
-        nftables,
+        docker_info,
     };
     let env = |name: &str| std::env::var(name).ok();
     match restore.run(

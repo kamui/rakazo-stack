@@ -22,6 +22,12 @@ pub struct Settings {
     pub program_version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_email: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "parse_computer_memory",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) computer_memory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_provider: Option<Choice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,12 +127,41 @@ pub struct HindsightImages {
     pub hindsight_db: String,
 }
 
+fn parse_computer_memory<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<String>, D::Error> {
+    const ERROR: &str = r#"computer_memory must be a whole number of GiB from "1g" to "8388607g" (for example "6g")"#;
+    // Rakazo represents the byte count as a JavaScript safe integer.
+    const MAX_GIB: u64 = ((1_u64 << 53) - 1) >> 30;
+    let value = String::deserialize(input).map_err(|_| serde::de::Error::custom(ERROR))?;
+    let gib = value
+        .strip_suffix('g')
+        .filter(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|digits| digits.parse::<u64>().ok());
+    if gib.is_some_and(|n| (1..=MAX_GIB).contains(&n)) {
+        Ok(Some(value))
+    } else {
+        Err(serde::de::Error::custom(ERROR))
+    }
+}
+
 impl Settings {
+    pub fn computer_memory(&self, docker_memory_bytes: u64) -> &str {
+        self.computer_memory
+            .as_deref()
+            .unwrap_or(if docker_memory_bytes >= 12 << 30 {
+                "4g"
+            } else {
+                "2g"
+            })
+    }
+
     pub fn new(release: &RakazoRelease) -> Self {
         Self {
             schema: SCHEMA,
             program_version: env!("CARGO_PKG_VERSION").to_string(),
             owner_email: None,
+            computer_memory: None,
             model_provider: None,
             memory_provider: None,
             rakazo_model: None,
@@ -239,6 +274,59 @@ mod tests {
         assert!(!text.contains("owner_email"));
         assert!(!text.contains("hindsight") && !text.contains("memory"));
         assert!(!text.contains("holds"));
+    }
+
+    #[test]
+    fn computer_memory_follows_docker_unless_an_override_is_saved() {
+        let mut fields = serde_json::json!({
+            "schema": 1, "program_version": "0.1.0",
+            "components": {"rakazo": {"version": "v0.16.0", "images": {"app": "sha256:a", "computer": "sha256:c"}}}
+        });
+        let cutoff = 12 << 30;
+        for value in ["1g", "6g", "8388607g"] {
+            fields["computer_memory"] = value.into();
+            let settings = Settings::parse(&fields.to_string()).unwrap();
+            assert_eq!(settings.computer_memory(cutoff - 1), value);
+            assert_eq!(settings.computer_memory(cutoff), value);
+            assert_eq!(Settings::parse(&settings.to_json()).unwrap(), settings);
+        }
+        for invalid in [
+            "",
+            "0g",
+            "-1g",
+            "+2g",
+            "2",
+            "2G",
+            " 2g",
+            "2g ",
+            "1.5g",
+            "512m",
+            "unlimited",
+            "8388608g",
+            "18446744073709551616g",
+        ] {
+            fields["computer_memory"] = invalid.into();
+            let err = Settings::parse(&fields.to_string()).unwrap_err();
+            assert!(
+                err.to_string().contains("computer_memory"),
+                "{invalid}: {err}"
+            );
+        }
+        for invalid in [serde_json::Value::Null, 6.into()] {
+            fields["computer_memory"] = invalid;
+            assert!(
+                Settings::parse(&fields.to_string())
+                    .unwrap_err()
+                    .to_string()
+                    .contains("computer_memory")
+            );
+        }
+        fields.as_object_mut().unwrap().remove("computer_memory");
+        let settings = Settings::parse(&fields.to_string()).unwrap();
+        assert_eq!(settings.computer_memory(0), "2g");
+        assert_eq!(settings.computer_memory(cutoff - 1), "2g");
+        assert_eq!(settings.computer_memory(cutoff), "4g");
+        assert!(!settings.to_json().contains("computer_memory"));
     }
 
     #[test]

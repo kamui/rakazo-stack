@@ -14,6 +14,7 @@ use crate::tailscale;
 
 pub struct EnvInputs<'a> {
     pub project: &'a str,
+    pub computer_memory: &'a str,
     pub rakazo: &'a RakazoRelease,
     /// The `lemonade` container's release; `None` where Lemonade runs natively.
     pub lemonade: Option<&'a LemonadeRelease>,
@@ -125,6 +126,7 @@ pub fn render(inputs: &EnvInputs) -> String {
         "MCP_ALLOW_PRIVATE_ENDPOINT=true".to_string(),
         "RAKAZO_OPENAI_COMPAT_PRIVATE_HOSTS=lemonade-relay".to_string(),
         "SANDBOX_COMPUTER_EGRESS=restricted".to_string(),
+        format!("RAKAZO_COMPUTER_MEMORY={}", inputs.computer_memory),
         format!("RAKAZO_WEB_PORT={}", inputs.web_port),
         format!("BETTER_AUTH_URL={}", inputs.addresses.better_auth_url),
         format!("WEB_ORIGIN={}", inputs.addresses.web_origin),
@@ -187,6 +189,7 @@ mod tests {
         };
         render(&EnvInputs {
             project: "rakazo-stack",
+            computer_memory: "2g",
             rakazo: &release(),
             lemonade: Some(&lemonade),
             secrets: &secrets,
@@ -371,6 +374,7 @@ mod tests {
         secrets.fill_missing(|n| "ab".repeat(n));
         let macos = render(&EnvInputs {
             project: "rakazo-stack",
+            computer_memory: "2g",
             rakazo: &release(),
             lemonade: None,
             secrets: &secrets,
@@ -400,6 +404,7 @@ mod tests {
         );
         let text = render(&EnvInputs {
             project: "rakazo-stack",
+            computer_memory: "2g",
             rakazo: &release(),
             lemonade: None,
             secrets: &secrets,
@@ -422,6 +427,7 @@ mod tests {
             model_provider::save_key(&mut secrets, Some((provider, &key)), Provider::key_name);
             let text = render(&EnvInputs {
                 project: "rakazo-stack",
+                computer_memory: "2g",
                 rakazo: &rakazo,
                 lemonade: None,
                 secrets: &secrets,
@@ -487,6 +493,7 @@ mod tests {
         let render_with = |provider, tailscale| {
             render(&EnvInputs {
                 project: "rakazo-stack",
+                computer_memory: "2g",
                 rakazo: &release(),
                 lemonade: None,
                 secrets: &secrets,
