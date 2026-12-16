@@ -73,20 +73,28 @@ impl Redactions {
     }
 
     pub fn settings_file(&mut self, text: &str) {
-        let Ok(settings) = serde_json::from_str::<serde_json::Value>(text) else {
+        #[derive(serde::Deserialize)]
+        struct PersonalSettings {
+            owner_email: Option<String>,
+            bring_your_own_url: Option<String>,
+            tailscale_dns_name: Option<String>,
+            tailscale_device_name: Option<String>,
+        }
+
+        let Ok(settings) = serde_json::from_str::<PersonalSettings>(text) else {
             return;
         };
-        if let Some(email) = settings["owner_email"].as_str() {
+        if let Some(email) = &settings.owner_email {
             self.personal(email, OWNER_EMAIL);
         }
-        if let Some(url) = settings["bring_your_own_url"].as_str() {
+        if let Some(url) = &settings.bring_your_own_url {
             self.instance_url(url);
         }
         // The host itself is any `ts.net` name, which `apply` replaces wherever it is.
-        if let Some(name) = settings["tailscale_dns_name"].as_str() {
+        if let Some(name) = &settings.tailscale_dns_name {
             self.personal(&format!("https://{name}"), INSTANCE_URL);
         }
-        if let Some(name) = settings["tailscale_device_name"].as_str() {
+        if let Some(name) = &settings.tailscale_device_name {
             self.device_name(name);
         }
     }
@@ -292,7 +300,7 @@ mod tests {
             "tailscale_device_name": "den-pc",
             "tailscale_dns_name": "den-pc.tail0000.ts.net",
             "bring_your_own_url": "https://chat.example.com:8443",
-            "computer_memory": "invalid"
+            "computer_memory": 1e400
         }"#,
         );
         redactions.home(Path::new("/home/Someone"));
