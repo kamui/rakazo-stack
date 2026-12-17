@@ -388,9 +388,8 @@ impl Setup<'_> {
             ));
         }
 
-        let voice_ready = voice_started
-            && (stack.lemonade.is_some() || lemond_ready)
-            && voice::prepare_models(
+        let voice_models = if voice_started && (stack.lemonade.is_some() || lemond_ready) {
+            voice::prepare_models(
                 &LocalLemonade {
                     docker: self.docker,
                     folder: self.folder.path(),
@@ -402,7 +401,10 @@ impl Setup<'_> {
                 },
                 &mut runlog::say,
                 &mut checklist,
-            );
+            )
+        } else {
+            None
+        };
         let joined = if tailnet {
             self.join_tailnet(
                 &stack,
@@ -453,7 +455,7 @@ impl Setup<'_> {
             &answers.owner_email,
             answers.owner_password,
             database_settings::Fillable {
-                voice: voice_ready,
+                voice_models: voice_models.as_deref(),
                 voice_model_due: Some(&mut settings.voice_model_due),
                 memory: tenant_key,
                 account_memory: stack.hindsight.is_none(),

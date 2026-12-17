@@ -41,19 +41,18 @@ pub fn not_set_up(reason: &str) -> String {
     )
 }
 
-/// Returns whether voice is ready, so the voice connect call runs only against models
-/// that are there.
+/// Returns the installed models after the relay passes its speech and transcription checks.
 pub fn prepare_models(
     lemonade: &dyn Lemonade,
     free_disk: impl FnOnce() -> Option<u64>,
     say: &mut dyn FnMut(&str),
     checklist: &mut Checklist,
-) -> bool {
+) -> Option<Vec<String>> {
     match prepare(lemonade, free_disk, say) {
-        Ok(()) => true,
+        Ok(models) => Some(models),
         Err(reason) => {
             checklist.add(not_set_up(&reason));
-            false
+            None
         }
     }
 }
@@ -62,11 +61,11 @@ fn prepare(
     lemonade: &dyn Lemonade,
     free_disk: impl FnOnce() -> Option<u64>,
     say: &mut dyn FnMut(&str),
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     lemonade
         .configure()
         .map_err(|err| format!("setup couldn't configure Lemonade ({err})"))?;
-    let installed = lemonade
+    let mut installed = lemonade
         .installed()
         .map_err(|err| format!("setup couldn't reach Lemonade through the relay ({err})"))?;
     let missing: Vec<&str> = [SPEECH_MODEL, TRANSCRIPTION_MODEL]
@@ -88,6 +87,7 @@ fn prepare(
             .pull(model, &mut |status| say(&format!("  {model}: {status}")))
             .map_err(|err| format!("the voice model {model} didn't download ({err})"))?;
     }
+    installed.extend(missing.into_iter().map(str::to_owned));
     for model in [SPEECH_MODEL, TRANSCRIPTION_MODEL] {
         lemonade
             .load(model)
@@ -97,11 +97,11 @@ fn prepare(
         .warm()
         .map_err(|err| format!("the voice check failed ({err})"))?;
     say(&format!(
-        "Voice is ready: speech took {:.1} s and transcription {:.1} s.",
+        "Lemonade relay check passed: speech took {:.1} s and transcription {:.1} s. This checks the local models only.",
         warmed.speech_ms as f64 / 1e3,
         warmed.transcription_ms as f64 / 1e3
     ));
-    Ok(())
+    Ok(installed)
 }
 
 #[cfg(test)]
@@ -163,7 +163,7 @@ mod tests {
             &mut |line| said.push(line.to_string()),
             &mut checklist,
         );
-        (ready, said, checklist)
+        (ready.is_some(), said, checklist)
     }
 
     #[test]
@@ -186,7 +186,7 @@ mod tests {
         assert!(said.contains(&"  kokoro-v1: file 1 of 1, 50%".to_string()));
         assert_eq!(
             said.last().unwrap(),
-            "Voice is ready: speech took 0.9 s and transcription 3.1 s."
+            "Lemonade relay check passed: speech took 0.9 s and transcription 3.1 s. This checks the local models only."
         );
         assert_eq!(checklist.items().count(), 1, "only the standing item");
     }
@@ -204,7 +204,7 @@ mod tests {
             &mut |line| said.push(line.to_string()),
             &mut Checklist::default(),
         );
-        assert!(ready);
+        assert!(ready.is_some());
         assert!(
             !lemonade
                 .calls
