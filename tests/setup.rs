@@ -923,7 +923,10 @@ fn a_scripted_first_run_creates_the_owner_and_a_rerun_changes_nothing() {
         [VOICE_CONSENT, NO_KEY_ITEM, DICTATION_ITEM],
         "{first_text}"
     );
-    assert!(first_text.contains("Voice is ready"), "{first_text}");
+    assert!(
+        first_text.contains("Lemonade relay check passed"),
+        "{first_text}"
+    );
     let services = instance.containers("{{.Label \"com.docker.compose.service\"}}");
     assert!(
         !services.iter().any(|s| s.starts_with("hindsight")),
@@ -3048,9 +3051,9 @@ fn restore_brings_the_instance_back_on_its_recorded_versions() {
     let rerun = instance.setup(&["--no-questions"], &env);
     assert!(rerun.status.success(), "{}", text(&rerun));
     assert!(
-        !checklist(&rerun)
+        checklist(&rerun)
             .iter()
-            .any(|item| item.contains("voice") || item.contains("Voice")),
+            .any(|item| item.contains("Transcription model is unavailable")),
         "{}",
         text(&rerun)
     );
@@ -3063,7 +3066,7 @@ fn restore_brings_the_instance_back_on_its_recorded_versions() {
             &voice["isDefault"]
         ),
         (
-            &"Whisper-Small".into(),
+            &MAC_WHISPER.into(),
             &PICKED_VOICE.into(),
             &"http://lemonade-relay:13306/api/v1".into(),
             &true.into()
@@ -3073,7 +3076,7 @@ fn restore_brings_the_instance_back_on_its_recorded_versions() {
         instance.sql("SELECT count(*) FROM user_voice_credentials"),
         "1"
     );
-    assert_eq!(instance.settings().get("voice_model_due"), None);
+    assert_eq!(instance.settings()["voice_model_due"], MAC_WHISPER);
 }
 
 /// macOS's Whisper model (spec §9), and a Kokoro voice other than the `af_heart` Rakazo

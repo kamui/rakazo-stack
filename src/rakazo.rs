@@ -333,8 +333,13 @@ fn self_hosted_voice(reply: &str) -> Result<Option<VoiceConnection>, String> {
     Ok(reply
         .json
         .into_iter()
-        .find(|listed| listed.provider == SELF_HOSTED_VOICE)
-        .map(|listed| listed.connection))
+        .filter(|listed| listed.provider == SELF_HOSTED_VOICE)
+        .enumerate()
+        .find(|(_, listed)| listed.connection.is_default)
+        .map(|(index, listed)| VoiceConnection {
+            connect_updates_this: index == 0,
+            ..listed.connection
+        }))
 }
 
 /// The name setup gives its connection, so that a new key goes to it even when the user
@@ -558,6 +563,8 @@ mod tests {
                 endpoint: RELAY_URL.into(),
                 stt_endpoint: String::new(),
                 stt_model: "Whisper-Small".into(),
+                tts_model: SPEECH_MODEL.into(),
+                connect_updates_this: true,
             }
         );
         assert_eq!(self_hosted_voice(r#"{"json":[]}"#).unwrap(), None);
