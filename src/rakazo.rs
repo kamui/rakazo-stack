@@ -212,12 +212,12 @@ impl Rakazo for LocalRakazo<'_> {
         }
     }
 
-    fn connect_voice(&self, session: &Session, voice_id: Option<&str>) -> Result<(), String> {
+    fn connect_voice(&self, session: &Session) -> Result<(), String> {
         self.post(
             "/rpc/voice/connect",
             Some(session),
             &[],
-            &voice_connect_body(voice_id),
+            &voice_connect_body(),
         )
         .map(drop)
     }
@@ -303,20 +303,17 @@ const SELF_HOSTED_VOICE: &str = "openai-compatible";
 
 /// oRPC's body shape. Rakazo checks the server (models, then voices) before it saves,
 /// and picks the voice unless it is given one.
-fn voice_connect_body(voice_id: Option<&str>) -> String {
-    let mut body = serde_json::json!({
+fn voice_connect_body() -> String {
+    let body = serde_json::json!({
         "provider": SELF_HOSTED_VOICE,
         "baseUrl": RELAY_URL,
         "ttsModel": SPEECH_MODEL,
         "sttModel": TRANSCRIPTION_MODEL,
     });
-    if let Some(voice_id) = voice_id {
-        body["voiceId"] = voice_id.into();
-    }
     serde_json::json!({ "json": body }).to_string()
 }
 
-/// Rakazo lists the newest connection first, the one `voice.connect` updates.
+/// The default connection is the one the Owner uses for voice.
 fn self_hosted_voice(reply: &str) -> Result<Option<VoiceConnection>, String> {
     #[derive(serde::Deserialize)]
     struct Listed {
@@ -334,12 +331,8 @@ fn self_hosted_voice(reply: &str) -> Result<Option<VoiceConnection>, String> {
         .json
         .into_iter()
         .filter(|listed| listed.provider == SELF_HOSTED_VOICE)
-        .enumerate()
-        .find(|(_, listed)| listed.connection.is_default)
-        .map(|(index, listed)| VoiceConnection {
-            connect_updates_this: index == 0,
-            ..listed.connection
-        }))
+        .find(|listed| listed.connection.is_default)
+        .map(|listed| listed.connection))
 }
 
 /// The name setup gives its connection, so that a new key goes to it even when the user
@@ -537,19 +530,15 @@ mod tests {
 
     #[test]
     fn the_voice_connect_body_is_the_specs() {
-        let body: serde_json::Value = serde_json::from_str(&voice_connect_body(None)).unwrap();
+        let body: serde_json::Value = serde_json::from_str(&voice_connect_body()).unwrap();
         assert_eq!(
             body,
             serde_json::json!({"json":{"provider":"openai-compatible","baseUrl":"http://lemonade-relay:13306/api/v1","ttsModel":"kokoro-v1","sttModel":TRANSCRIPTION_MODEL}})
         );
-        let kept: serde_json::Value =
-            serde_json::from_str(&voice_connect_body(Some("af_bella"))).unwrap();
-        assert_eq!(kept["json"]["voiceId"], "af_bella");
-        assert_eq!(kept["json"]["sttModel"], TRANSCRIPTION_MODEL);
     }
 
     #[test]
-    fn reads_the_newest_self_hosted_connection_from_the_credentials_list() {
+    fn reads_the_default_self_hosted_connection_from_the_credentials_list() {
         let reply = format!(
             r#"{{"json":[{{"id":"placeholder-hosted-id","provider":"elevenlabs","hasKey":true,"isDefault":false,"voiceId":"placeholder-voice","speechModel":"","transcribe":true,"endpoint":"","sttEndpoint":"","ttsModel":"","sttModel":""}},{}]}}"#,
             &RECORDED_VOICE_CONNECTED[8..RECORDED_VOICE_CONNECTED.len() - 1]
@@ -559,12 +548,9 @@ mod tests {
             connection,
             VoiceConnection {
                 is_default: true,
-                voice_id: "af_heart".into(),
                 endpoint: RELAY_URL.into(),
                 stt_endpoint: String::new(),
                 stt_model: "Whisper-Small".into(),
-                tts_model: SPEECH_MODEL.into(),
-                connect_updates_this: true,
             }
         );
         assert_eq!(self_hosted_voice(r#"{"json":[]}"#).unwrap(), None);
@@ -830,7 +816,7 @@ mod tests {
         fn voice_exists(&self, _: &str) -> Result<bool, String> {
             unreachable!()
         }
-        fn connect_voice(&self, _: &Session, _: Option<&str>) -> Result<(), String> {
+        fn connect_voice(&self, _: &Session) -> Result<(), String> {
             unreachable!()
         }
         fn voice_connection(&self, _: &Session) -> Result<Option<VoiceConnection>, String> {

@@ -3024,7 +3024,7 @@ fn restore_brings_the_instance_back_on_its_recorded_versions() {
     );
 
     // A Backup from a Mac: without the Owner password the voice move waits for setup,
-    // which reconnects the relay with this OS's Whisper model and keeps the voice.
+    // which lists the missing model and preserves the connection.
     let mut from_mac = on_env.clone();
     from_mac.push(("RAKAZO_STACK_TEST_BACKUP_PLATFORM", "macos"));
     let replaced = instance.restore_typing(

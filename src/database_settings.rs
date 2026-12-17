@@ -121,13 +121,9 @@ pub struct DefaultSpace {
 #[serde(rename_all = "camelCase")]
 pub struct VoiceConnection {
     pub is_default: bool,
-    pub voice_id: String,
     pub endpoint: String,
     pub stt_endpoint: String,
     pub stt_model: String,
-    pub tts_model: String,
-    #[serde(skip)]
-    pub connect_updates_this: bool,
 }
 
 impl VoiceConnection {
@@ -145,31 +141,6 @@ impl VoiceConnection {
             .strip_suffix(":13306/api/v1")
             .filter(|host| !host.is_empty() && !host.contains(['/', '@', '?', '#']))
             .map(|_| "The saved Server URL differs from this Instance's Lemonade relay")
-    }
-
-    fn check_local_voice(
-        &self,
-        installed: &[String],
-        rakazo: &dyn Rakazo,
-        session: &Session,
-        front: &mut dyn FrontEnd,
-    ) -> Option<String> {
-        let reason = self.local_voice_issue(installed)?;
-        let guidance = format!(
-            "{reason}. For local voice, use Server URL {RELAY_URL} and Transcription model {TRANSCRIPTION_MODEL} in Settings → Voice."
-        );
-        if !self.connect_updates_this
-            || self.tts_model != SPEECH_MODEL
-            || !front.add_back(&format!(
-                "{guidance} Apply these local settings and keep the selected voice?"
-            ))
-        {
-            return Some(guidance);
-        }
-        rakazo
-            .connect_voice(session, Some(&self.voice_id))
-            .err()
-            .map(|err| format!("{guidance} Setup couldn't apply the change: {err}."))
     }
 }
 
@@ -209,10 +180,8 @@ pub trait Rakazo {
     fn bootstrap_owner(&self, email: &str, password: &Password) -> Result<(), String>;
     fn sign_in(&self, email: &str, password: &Password) -> Result<Session, SignInError>;
     /// `POST /rpc/voice/connect` with the relay, `kokoro-v1` and this OS's Whisper model.
-    /// It updates the Owner's self-hosted connection when there is one; `voice_id` keeps
-    /// the voice, which Rakazo otherwise sets to the server's first.
-    fn connect_voice(&self, session: &Session, voice_id: Option<&str>) -> Result<(), String>;
-    /// `POST /rpc/voice/credentials`: the self-hosted connection `connect_voice` would update.
+    fn connect_voice(&self, session: &Session) -> Result<(), String>;
+    /// `POST /rpc/voice/credentials`: the default self-hosted connection, when present.
     fn voice_connection(&self, session: &Session) -> Result<Option<VoiceConnection>, String>;
     /// `POST /rpc/models/connect` with the key.
     fn connect_model(
@@ -453,7 +422,7 @@ pub fn fill_in(
         return;
     };
     if fill_voice {
-        match rakazo.connect_voice(&session, None) {
+        match rakazo.connect_voice(&session) {
             Ok(()) => {
                 record(filled, DatabaseSetting::Voice);
                 checklist.add(voice_consent());
@@ -468,11 +437,9 @@ pub fn fill_in(
                 None => format!("Setup couldn't inspect the Owner's saved voice connection: {err}. Check Settings → Voice."),
             }),
             Ok(connection) => {
-                let pending = connection.and_then(|saved| saved.check_local_voice(
-                    fillable.voice_models.unwrap_or_default(), rakazo, &session, front
-                ));
-                if let Some(item) = pending {
-                    checklist.add(item);
+                if let Some(reason) = connection.and_then(|saved| saved.local_voice_issue(fillable.voice_models.unwrap_or_default())) {
+                    checklist.add(format!("{reason}. To use local voice, open Settings → Voice and select Server URL {RELAY_URL} and Transcription model {TRANSCRIPTION_MODEL}."));
+
                 } else if let Some((_, due)) = voice_model {
                     *due = None;
                 }
@@ -721,7 +688,6 @@ mod tests {
         /// What `voice.credentials` lists, and the voice each `voice.connect` kept.
         voice_connection: Option<VoiceConnection>,
         credentials_error: Option<String>,
-        voice_ids: RefCell<Vec<Option<String>>>,
         memory_error: Option<String>,
         /// The provider of the Owner's account copy of the memory connection.
         account_memory: Option<&'static str>,
@@ -742,12 +708,9 @@ mod tests {
             self.calls.borrow_mut().push("detect voice");
             Ok(*self.voice.borrow())
         }
-        fn connect_voice(&self, session: &Session, voice_id: Option<&str>) -> Result<(), String> {
+        fn connect_voice(&self, session: &Session) -> Result<(), String> {
             assert_eq!(session.token, "placeholder-token");
             self.calls.borrow_mut().push("connect voice");
-            self.voice_ids
-                .borrow_mut()
-                .push(voice_id.map(str::to_string));
             match &self.connect_error {
                 Some(err) => Err(err.clone()),
                 None => {
@@ -1425,12 +1388,9 @@ mod tests {
     fn made_on_another_os() -> VoiceConnection {
         VoiceConnection {
             is_default: true,
-            voice_id: "af_bella".into(),
             endpoint: RELAY_URL.into(),
             stt_endpoint: String::new(),
             stt_model: OTHER_OS_MODEL.into(),
-            tts_model: SPEECH_MODEL.into(),
-            connect_updates_this: true,
         }
     }
 
@@ -1468,20 +1428,13 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_relay_with_an_installed_model_is_reported_and_left_alone_when_declined() {
+    fn a_stale_relay_with_an_installed_model_is_reported_and_left_alone() {
         let rakazo = restored(VoiceConnection {
             endpoint: "http://old-relay.example:13306/api/v1".into(),
             stt_model: TRANSCRIPTION_MODEL.into(),
             ..made_on_another_os()
         });
-        let items = run_restored(
-            &rakazo,
-            &mut Wizard {
-                prompt: Answers(vec!["no"]),
-            },
-            Some(password()),
-            &mut None,
-        );
+        let items = run_restored(&rakazo, &mut Silent, Some(password()), &mut None);
         assert!(items[0].contains("Server URL differs"));
         assert!(items[0].contains(RELAY_URL));
         assert!(!rakazo.calls.borrow().contains(&"connect voice"));
@@ -1490,31 +1443,17 @@ mod tests {
     #[test]
     fn a_missing_model_at_the_correct_relay_is_reported_without_a_restore() {
         let rakazo = restored(made_on_another_os());
-        let items = run_restored(
-            &rakazo,
-            &mut Wizard {
-                prompt: Answers(vec!["no"]),
-            },
-            Some(password()),
-            &mut None,
-        );
+        let items = run_restored(&rakazo, &mut Silent, Some(password()), &mut None);
         assert!(items[0].contains("model is unavailable"));
         assert!(items[0].contains(TRANSCRIPTION_MODEL));
         assert!(!rakazo.calls.borrow().contains(&"connect voice"));
     }
 
     #[test]
-    fn a_restore_from_the_other_os_moves_voice_to_this_oss_model_and_keeps_the_voice() {
+    fn a_restore_from_the_other_os_reports_the_model_and_preserves_the_connection() {
         let rakazo = restored(made_on_another_os());
         let mut due = Some(OTHER_OS_MODEL.to_string());
-        let items = run_restored(
-            &rakazo,
-            &mut Wizard {
-                prompt: Answers(vec!["yes"]),
-            },
-            Some(password()),
-            &mut due,
-        );
+        let items = run_restored(&rakazo, &mut Silent, Some(password()), &mut due);
         assert_eq!(
             *rakazo.calls.borrow(),
             [
@@ -1522,13 +1461,11 @@ mod tests {
                 "detect voice",
                 "sign-in",
                 "voice credentials",
-                "connect voice",
                 "sign-out"
             ]
         );
-        assert_eq!(*rakazo.voice_ids.borrow(), [Some("af_bella".to_string())]);
-        assert_eq!(due, None);
-        assert_eq!(items.len(), 1, "only the standing item: {items:?}");
+        assert_eq!(due.as_deref(), Some(OTHER_OS_MODEL));
+        assert!(items[0].contains(TRANSCRIPTION_MODEL));
     }
 
     #[test]
@@ -1538,14 +1475,7 @@ mod tests {
             ..made_on_another_os()
         });
         let mut due = Some(OTHER_OS_MODEL.to_string());
-        run_restored(
-            &rakazo,
-            &mut Wizard {
-                prompt: Answers(vec!["yes"]),
-            },
-            Some(password()),
-            &mut due,
-        );
+        run_restored(&rakazo, &mut Silent, Some(password()), &mut due);
         assert!(!rakazo.calls.borrow().contains(&"connect voice"));
         assert_eq!(due, None);
 
@@ -1554,14 +1484,7 @@ mod tests {
             ..restored(made_on_another_os())
         };
         let mut due = Some(OTHER_OS_MODEL.to_string());
-        run_restored(
-            &rakazo,
-            &mut Wizard {
-                prompt: Answers(vec!["yes"]),
-            },
-            Some(password()),
-            &mut due,
-        );
+        run_restored(&rakazo, &mut Silent, Some(password()), &mut due);
         assert!(!rakazo.calls.borrow().contains(&"connect voice"));
         assert_eq!(due, None);
     }
@@ -1588,30 +1511,16 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_move_keeps_it_due_and_still_signs_out() {
-        for rakazo in [
-            FakeRakazo {
-                connect_error: Some("Couldn't reach the speech server (HTTP 400)".into()),
-                ..restored(made_on_another_os())
-            },
-            FakeRakazo {
-                credentials_error: Some("Couldn't reach the speech server (HTTP 400)".into()),
-                ..restored(made_on_another_os())
-            },
-        ] {
-            let mut due = Some(OTHER_OS_MODEL.to_string());
-            let items = run_restored(
-                &rakazo,
-                &mut Wizard {
-                    prompt: Answers(vec!["yes"]),
-                },
-                Some(password()),
-                &mut due,
-            );
-            assert_eq!(rakazo.calls.borrow().last().unwrap(), &"sign-out");
-            assert_eq!(due.as_deref(), Some(OTHER_OS_MODEL));
-            assert!(items[0].contains("(HTTP 400)"), "{items:?}");
-        }
+    fn a_failed_inspection_keeps_the_model_due_and_still_signs_out() {
+        let rakazo = FakeRakazo {
+            credentials_error: Some("Couldn't reach the speech server (HTTP 400)".into()),
+            ..restored(made_on_another_os())
+        };
+        let mut due = Some(OTHER_OS_MODEL.to_string());
+        let items = run_restored(&rakazo, &mut Silent, Some(password()), &mut due);
+        assert_eq!(rakazo.calls.borrow().last().unwrap(), &"sign-out");
+        assert_eq!(due.as_deref(), Some(OTHER_OS_MODEL));
+        assert!(items[0].contains("(HTTP 400)"), "{items:?}");
     }
 
     #[test]
@@ -1637,7 +1546,7 @@ mod tests {
         );
         assert_eq!(due, None);
         assert!(!rakazo.calls.borrow().contains(&"voice credentials"));
-        assert_eq!(*rakazo.voice_ids.borrow(), [None]);
+        assert!(rakazo.calls.borrow().contains(&"connect voice"));
     }
 
     #[test]
